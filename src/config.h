@@ -2,6 +2,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define CONFIG_MAX_BYTES 4096
 
@@ -11,7 +12,10 @@ typedef struct {
     char ssid2[33];         // fallback network; empty = none
     char password2[65];
     int offset_min;         // transmitted time = JST + offset_min
-    bool sleep;             // power saving (parsed, not used yet)
+    bool sleep;             // power saving
+    uint32_t sync_hours;    // bit h: hour h of the transmitted time
+    int wake_before;        // minutes
+    int tx_minutes;
 } config_t;
 
 // Returns false if the file cannot be used. Problems are reported through report()

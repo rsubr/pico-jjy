@@ -13,5 +13,10 @@ password2=
 ; A watch set to Tokyo shows India time with -03:30.
 offset=+00:00
 
-; Power saving: on or off (not implemented yet)
+; Power saving. off: transmit all the time. on: after power-up transmit for tx_minutes, then sleep,
+; waking wake_before minutes ahead of each hour in sync_hours (transmitted time) to transmit again.
+; Asleep there is no USB drive or serial port: unplug and plug in again to get them back.
 sleep=off
+sync_hours=0,1,2,3,4
+wake_before=5
+tx_minutes=15

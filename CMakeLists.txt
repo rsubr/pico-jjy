@@ -18,7 +18,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 pico_sdk_init()
 
 add_executable(pico_jjy src/main.c src/jjy.c src/carrier.c src/ntp.c
-    src/config.c src/led.c src/fat.c src/storage.c src/usb_descriptors.c)
+    src/config.c src/led.c src/schedule.c src/power.c
+    src/fat.c src/storage.c src/usb_descriptors.c)
 pico_generate_pio_header(pico_jjy ${CMAKE_CURRENT_LIST_DIR}/src/tx.pio)
 target_include_directories(pico_jjy PRIVATE src)
 # USB: serial + reset interface (as pico_stdio_usb) + mass storage, with our descriptors
@@ -31,10 +32,15 @@ option(JJY_TEST_FALLBACK "Bogus primary Wi-Fi network" OFF)
 if (JJY_TEST_FALLBACK)
     target_compile_definitions(pico_jjy PRIVATE JJY_TEST_FALLBACK=1)
 endif ()
+option(JJY_TEST_SLEEP "Sleep cycle of a few minutes" OFF)
+if (JJY_TEST_SLEEP)
+    target_compile_definitions(pico_jjy PRIVATE JJY_TEST_SLEEP=1)
+endif ()
 target_compile_options(pico_jjy PRIVATE -Wall -Wextra)
 target_link_libraries(pico_jjy pico_stdlib pico_multicore pico_rand pico_cyw43_arch_lwip_threadsafe_background
     hardware_pio hardware_dma hardware_clocks
-    hardware_flash hardware_watchdog pico_flash pico_unique_id)
+    hardware_flash hardware_watchdog pico_flash pico_unique_id
+    hardware_powman pico_aon_timer pico_low_power)
 pico_enable_stdio_usb(pico_jjy 1)
 pico_enable_stdio_uart(pico_jjy 0)
 pico_add_extra_outputs(pico_jjy)

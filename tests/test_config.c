@@ -59,6 +59,18 @@ int main(void) {
     assert(!parse("ssid=a\nssid2=123456789012345678901234567890123\n", &c));
     assert(!parse("ssid2=b\n", &c));       // the primary is still required
 
+    assert(parse("ssid=a\n", &c) && c.sync_hours == 0x1F && c.wake_before == 5 && c.tx_minutes == 15);
+    assert(parse("ssid=a\nsync_hours= 23, 0 ,12 ; x\nwake_before=0\ntx_minutes=180\n", &d) && !reports);
+    assert(d.sync_hours == (1u << 23 | 1u << 12 | 1) && !d.wake_before && d.tx_minutes == 180);
+    assert(!config_equal(&c, &d));
+    static const char *const bad_sleep[] = {"sync_hours=", "sync_hours=24", "sync_hours=1,",
+        "sync_hours=one", "wake_before=60", "wake_before=-1", "tx_minutes=0", "tx_minutes=181", "tx_minutes=1.5"};
+    for (size_t i = 0; i < sizeof bad_sleep / sizeof *bad_sleep; i++) {
+        char t[64];
+        snprintf(t, sizeof t, "ssid=a\n%s\n", bad_sleep[i]);
+        assert(!parse(t, &c) && reports == 1);
+    }
+
     assert(!parse("", &c));
     assert(!parse("ssid=\n", &c));
     assert(!parse("ssid=a\npassword=short\n", &c));

@@ -1,5 +1,5 @@
 # build output (embeds Wi-Fi credentials)
-build/
+build*/
 *.uf2
 *.elf
 *.bin

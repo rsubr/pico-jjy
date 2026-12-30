@@ -11,5 +11,7 @@ void storage_init(void);
 bool storage_config(config_t *c);
 // Print how the boot-time parse went (without SSID or password)
 void storage_report(void);
+// No host write waiting to be saved or applied
+bool storage_idle(void);
 // From the core 0 loop: saves host writes to flash and reboots if the settings changed
 void storage_poll(void);

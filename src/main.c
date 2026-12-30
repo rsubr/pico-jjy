@@ -16,14 +16,20 @@
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 #include "pico/util/queue.h"
+#include "power.h"
+#include "schedule.h"
 #include "storage.h"
 
 #define NTP_HOST "pool.ntp.org"
 #define RESYNC_FIRST_S 120      // early second sync to check the first one
 #define RESYNC_S 3600
 #define STALE_S (24 * 3600)
+#define NO_SYNC_SLEEP_S 600     // after a wake, stop trying for NTP when there is time to sleep
 
 static config_t config;          // read from JJY.INI at boot
+static schedule_t schedule;     // used with sleep=on
+static bool woke;               // this start is the end of a sleep
+static volatile bool tx_hold;   // keeps the transmitter off until we know we stay awake
 
 // ---- time shared between the cores ----
 static critical_section_t lock;
@@ -71,7 +77,7 @@ static void tx_core(void) {
     flash_safe_execute_core_init();     // lets core 0 park us while it writes flash
     for (;;) {
         int64_t offset;
-        if (!clock_get(&offset)) {
+        if (tx_hold || !clock_get(&offset)) {
             if (on) {
                 carrier_enable(false);
                 tx_on = on = false;
@@ -170,7 +176,7 @@ static void service(void) {
             printf("tx: started, GP0/GP1 driving %d Hz\n", CARRIER_HZ);
             break;
         case EV_STOP:
-            printf("tx: stopped (time sync stale), GP0/GP1 idle\n");
+            printf("tx: stopped, GP0/GP1 idle\n");
             break;
         case EV_FRAME:
             jjy_civil(ev.utc, config.offset_min, &t);
@@ -266,19 +272,51 @@ static bool sync_clock(void) {
     critical_section_exit(&lock);
 
     int64_t utc_us = (int64_t)time_us_64() + r.offset_us;
+    power_note_sync(utc_us / 1000);
     jjy_time_t t;
     jjy_civil(utc_us / 1000000, 0, &t);
     printf("ntp: synced, %d samples, best rtt %lld us; JST %04d-%02d-%02d %02d:%02d:%02d.%03d\n",
            r.samples, r.delay_us, t.year, t.month, t.mday, t.hour, t.min, t.sec,
            (int)(utc_us / 1000 % 1000));
     jjy_civil(utc_us / 1000000, config.offset_min, &t);
-    printf("tx: sending %04d-%02d-%02d %02d:%02d:%02d (%s)\n", t.year, t.month, t.mday, t.hour,
+    printf("tx: time to send %04d-%02d-%02d %02d:%02d:%02d (%s)\n", t.year, t.month, t.mday, t.hour,
            t.min, t.sec, tx_label());
     if (had) printf("ntp: correction %+lld us after %llu s\n", step, age / 1000000);
     return true;
 }
 
+// sleep=on: decide whether to transmit, keep waiting, or power down until nearer the next window
+static void power_step(void) {
+    static uint64_t power_up_end;      // after power-up, transmit this long whatever the time
+    int64_t offset, utc_ms;
+    bool synced = clock_get(&offset);
+    if (synced) utc_ms = ((int64_t)time_us_64() + offset) / 1000;
+    else if (woke && time_us_64() >= NO_SYNC_SLEEP_S * 1000000ull) utc_ms = power_estimate_utc_ms();
+    else return;
+
+    if (synced && !woke && !power_up_end) power_up_end = time_us_64() + schedule.tx_s * 1000000ull;
+    int64_t local_s = utc_ms / 1000 + 9 * 3600 + config.offset_min * 60;
+    int64_t window = schedule_window(&schedule, local_s);
+    int64_t seconds = schedule_sleep_s(window - local_s);
+    if (!seconds || time_us_64() < power_up_end) {
+        if (synced) tx_hold = false;
+        return;
+    }
+    if (!storage_idle()) return;        // finish saving the user's edit first
+
+    tx_hold = true;
+    led_status(LED_OFF);
+    while (tx_on) idle_for(10);
+    idle_for(50);                       // log the stop
+    jjy_time_t t;
+    jjy_civil(window - 9 * 3600 - config.offset_min * 60, config.offset_min, &t);
+    printf("sleep: next window starts %04d-%02d-%02d %02d:%02d:%02d (%s)%s\n", t.year, t.month, t.mday,
+           t.hour, t.min, t.sec, tx_label(), synced ? "" : ", time estimated (no NTP)");
+    power_sleep(utc_ms, seconds);
+}
+
 int main(void) {
+    woke = power_woke();
     storage_init();             // before USB exposes the drive
     stdio_init_all();
     critical_section_init(&lock);
@@ -286,11 +324,20 @@ int main(void) {
     carrier_init();             // GP0/GP1 low until the first NTP sync
 
     // give a serial monitor a moment, but run without one
-    for (int i = 0; i < 80 && !stdio_usb_connected(); i++) sleep_ms(100);
+    for (int i = 0; i < (woke ? 30 : 80) && !stdio_usb_connected(); i++) sleep_ms(100);
     printf("\npico-jjy: clk_sys %d Hz / %d = %d Hz carrier; low drive = %d/%d cycles\n",
            CARRIER_SYS_HZ, CARRIER_PERIOD, CARRIER_HZ, CARRIER_LOW_CYCLES, CARRIER_PERIOD);
     bool configured = storage_config(&config);
     storage_report();
+    if (woke) printf("sleep: woke up\n");
+    if (power_down_failed()) printf("sleep: the last power-down failed, restarted by the watchdog\n");
+    schedule = (schedule_t){config.sync_hours, config.wake_before * 60, config.tx_minutes * 60, 3600};
+#ifdef JJY_TEST_SLEEP       // a "watch sync" every 400 s: 30 s early, 60 s long
+    config.sleep = true;
+    schedule = (schedule_t){0xFFFFFF, 30, 60, 400};
+    printf("TEST: short sleep cycle\n");
+#endif
+    tx_hold = configured && config.sleep;
 #ifdef JJY_TEST_FALLBACK       // the real network becomes the fallback, the primary is bogus
     strcpy(config.ssid2, config.ssid);
     strcpy(config.password2, config.password);
@@ -314,6 +361,7 @@ int main(void) {
             storage_report();
             continue;
         }
+        if (config.sleep) power_step();
         if (!wifi_up()) {
             if (!wifi_connect()) idle_for(4500);       // three rounds of the failure pattern
             continue;

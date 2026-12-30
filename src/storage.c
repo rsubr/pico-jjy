@@ -19,6 +19,7 @@ static uint8_t volume[VOLUME_SIZE];
 static volatile uint32_t writes;        // sectors written by the host
 static volatile uint64_t written_at;
 static volatile bool ejected, flush_now;
+static uint32_t saved, applied;      // values of writes already dealt with
 
 static config_t boot_config;
 static bool boot_ok, created;
@@ -111,15 +112,25 @@ void storage_report(void) {
     if (!writes) print_problems();
     if (boot_ok) {
         int m = boot_config.offset_min, a = m < 0 ? -m : m;
-        printf("config: loaded, offset %c%02d:%02d, sleep %s\n", m < 0 ? '-' : '+', a / 60, a % 60,
-               boot_config.sleep ? "on (not implemented)" : "off");
+        printf("config: loaded, offset %c%02d:%02d, sleep %s", m < 0 ? '-' : '+', a / 60, a % 60,
+               boot_config.sleep ? "on" : "off");
+        if (boot_config.sleep) {
+            printf(", %d min from %d min before hours", boot_config.tx_minutes, boot_config.wake_before);
+            for (int h = 0; h < 24; h++)
+                if (boot_config.sync_hours >> h & 1) printf(" %d", h);
+        }
+        putchar('\n');
     } else {
         printf("config: unusable; edit JJY.INI on the USB drive, then eject it\n");
     }
 }
 
+bool storage_idle(void) {
+    uint32_t w = writes;
+    return w == saved && w == applied;
+}
+
 void storage_poll(void) {
-    static uint32_t saved, applied;
     static uint64_t retry_at;
     uint32_t w = writes;
     bool flush = flush_now;

@@ -18,8 +18,13 @@ const char config_template[] =
     "; A watch set to Tokyo shows India time with -03:30.\r\n"
     "offset=+00:00\r\n"
     "\r\n"
-    "; Power saving: on or off (not implemented yet)\r\n"
-    "sleep=off\r\n";
+    "; Power saving. off: transmit all the time. on: after power-up transmit for tx_minutes, then sleep,\r\n"
+    "; waking wake_before minutes ahead of each hour in sync_hours (transmitted time) to transmit again.\r\n"
+    "; Asleep there is no USB drive or serial port: unplug and plug in again to get them back.\r\n"
+    "sleep=off\r\n"
+    "sync_hours=0,1,2,3,4\r\n"
+    "wake_before=5\r\n"
+    "tx_minutes=15\r\n";
 
 static bool is_space(char c) {
     return c == ' ' || c == '\t' || c == '\r';
@@ -56,6 +61,38 @@ static bool parse_offset(const char *s, size_t n, int *out) {
     return true;
 }
 
+// A whole number from min to max, nothing else
+static bool parse_number(const char *s, size_t n, int min, int max, int *out) {
+    int v = 0;
+    if (n < 1 || n > 4) return false;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') return false;
+        v = v * 10 + s[i] - '0';
+    }
+    if (v < min || v > max) return false;
+    *out = v;
+    return true;
+}
+
+// Hours 0..23 separated by commas
+static bool parse_hours(const char *s, size_t n, uint32_t *out) {
+    uint32_t mask = 0;
+    for (;;) {
+        const char *comma = memchr(s, ',', n);
+        const char *item = s;
+        size_t item_n = comma ? (size_t)(comma - s) : n;
+        int h;
+        trim(&item, &item_n);
+        if (!parse_number(item, item_n, 0, 23, &h)) return false;
+        mask |= 1u << h;
+        if (!comma) break;
+        n -= (size_t)(comma + 1 - s);
+        s = comma + 1;
+    }
+    *out = mask;
+    return true;
+}
+
 // Copy a text value, removing one pair of surrounding quotes
 static bool copy_value(char *dst, size_t size, const char *s, size_t n) {
     if (n >= 2 && s[0] == '"' && s[n - 1] == '"') s++, n -= 2;
@@ -70,6 +107,9 @@ bool config_parse(const char *text, size_t len, config_t *c,
     bool ok = true;
 #define FAIL(line, msg) (ok = false, report(line, msg))
     memset(c, 0, sizeof *c);
+    c->sync_hours = 0x1F;
+    c->wake_before = 5;
+    c->tx_minutes = 15;
     if (len >= 2 && (!memcmp(text, "\xff\xfe", 2) || !memcmp(text, "\xfe\xff", 2))) {
         report(0, "file is UTF-16; save it as plain text (UTF-8)");
         return false;
@@ -105,7 +145,7 @@ bool config_parse(const char *text, size_t len, config_t *c,
             if (!copy_value(c->password2, sizeof c->password2, val, val_n))
                 FAIL(line, "password2 longer than 64 bytes");
         } else {
-            // these two values cannot contain ; or #, so allow a trailing comment
+            // the other values cannot contain ; or #, so allow a trailing comment
             for (size_t i = 0; i < val_n; i++)
                 if (val[i] == ';' || val[i] == '#') val_n = i;
             trim(&val, &val_n);
@@ -116,6 +156,15 @@ bool config_parse(const char *text, size_t len, config_t *c,
                 if (word_is(val, val_n, "on")) c->sleep = true;
                 else if (word_is(val, val_n, "off")) c->sleep = false;
                 else FAIL(line, "sleep must be on or off");
+            } else if (word_is(key, key_n, "sync_hours")) {
+                if (!parse_hours(val, val_n, &c->sync_hours))
+                    FAIL(line, "sync_hours must be hours 0-23 separated by commas");
+            } else if (word_is(key, key_n, "wake_before")) {
+                if (!parse_number(val, val_n, 0, 59, &c->wake_before))
+                    FAIL(line, "wake_before must be 0-59 minutes");
+            } else if (word_is(key, key_n, "tx_minutes")) {
+                if (!parse_number(val, val_n, 1, 180, &c->tx_minutes))
+                    FAIL(line, "tx_minutes must be 1-180");
             } else {
                 report(line, "ignored: unknown key");
             }
@@ -133,5 +182,7 @@ bool config_parse(const char *text, size_t len, config_t *c,
 bool config_equal(const config_t *a, const config_t *b) {
     return !strcmp(a->ssid, b->ssid) && !strcmp(a->password, b->password) &&
            !strcmp(a->ssid2, b->ssid2) && !strcmp(a->password2, b->password2) &&
-           a->offset_min == b->offset_min && a->sleep == b->sleep;
+           a->offset_min == b->offset_min && a->sleep == b->sleep &&
+           a->sync_hours == b->sync_hours && a->wake_before == b->wake_before &&
+           a->tx_minutes == b->tx_minutes;
 }

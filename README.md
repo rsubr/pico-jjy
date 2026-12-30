@@ -37,11 +37,43 @@ The onboard LED is single-colour green, so states are told apart by pattern:
 | one flash per second, 0.8 / 0.5 / 0.2 s long | transmitting: on during the full-power part of each JJY second |
 | off | asleep (see power saving), or unpowered |
 
+## Power saving (`sleep=on`)
+
+`sleep=off` (the default) transmits all the time. With `sleep=on`:
+
+1. After power-up (or a reset) it connects, syncs and transmits for `tx_minutes` (15).
+2. It then powers down: cores, SRAM, radio and USB off (RP2350 powman).
+3. It wakes `wake_before` (5) minutes ahead of each hour in `sync_hours` (`0,1,2,3,4`), resyncs NTP and transmits for
+   `tx_minutes`. With the defaults: 23:55, 00:55, 01:55, 02:55 and 03:55, each until 10 minutes past.
+
+The hours are in the **transmitted** time (JST + `offset`), which is what the watch shows.
+
+**While asleep there is no USB drive and no serial port, and `picotool` cannot reach the board. Unplug it and plug it
+in again**: you get a `tx_minutes` awake window to edit `JJY.INI` (e.g. set `sleep=off`) or to flash. Holding BOOTSEL
+while plugging in always works.
+
+The sleep timer runs from the low-power oscillator, which is inaccurate. A long gap is therefore slept in stages of at
+most 7/8 of the time left: after each the Pico wakes, resyncs, measures the drift and corrects the next stage. It never
+transmits without an NTP sync since the last wake. If there is no sync 10 minutes after a wake and there is time to
+spare, it sleeps again on its own estimate and retries later. If powering down itself ever hangs, a
+watchdog restarts the Pico into a normal awake period and the log says so.
+
 ## Settings (`JJY.INI`)
 
 The Pico shows up as a small USB drive (`JJY CONFIG`) holding `JJY.INI`; see `jjy.ini.example`. To change a setting,
-edit the file, save it, and **eject the drive**. The Pico saves it and reboots if a setting changed (without an
-eject it does so after 10 s of no writes). After an eject with no change, replug to see the drive again. Errors are
+**edit `JJY.INI`, save it, then eject the drive**. The Pico saves it and reboots if a setting changed (without an
+eject it does so after 10 s of no writes). After an eject with no change, replug to see the drive again.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ssid`, `password` | empty | Wi-Fi network (2.4 GHz); empty password = open network |
+| `ssid2`, `password2` | empty | fallback network; may stay empty |
+| `offset` | `+00:00` | transmitted time minus JST, `+HH:MM` / `-HH:MM` |
+| `sleep` | `off` | power saving, see above |
+| `sync_hours` | `0,1,2,3,4` | hours (0-23) of the transmitted time when the watch syncs |
+| `wake_before` | `5` | minutes to wake ahead of each of those hours (0-59) |
+| `tx_minutes` | `15` | length of each transmission with `sleep=on` (1-180) |
+
 `offset` is added to Japan time: `-03:30` makes a watch
 set to Tokyo show India time (the frames carry that time's date, day of year and weekday too). Errors are
 reported on the serial log by line number; the SSID and password are never logged. The file must be plain text
@@ -63,9 +95,12 @@ Anyone with the Pico in hand can read the password from the drive or the flash.
 
 ## Test
 
-Host unit tests for the frame encoder, config parser and FAT code (needs a host C compiler):
+Host unit tests for the frame encoder, config parser, FAT code and sleep schedule (needs a host C compiler):
 
     tests/run.sh
+
+Hardware test builds (never for normal use): `cmake -S . -B build-test -DJJY_TEST_SLEEP=ON` gives a sleep cycle of a few
+minutes, `-DJJY_TEST_FALLBACK=ON` a bogus primary network.
 
 ## Legal
 

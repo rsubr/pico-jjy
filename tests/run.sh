@@ -8,4 +8,7 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O1 -fsanitize=address,undef
 build/host/test_jjy
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
    tests/test_config.c src/config.c src/fat.c -o build/host/test_config
-exec build/host/test_config
+build/host/test_config
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O1 -fsanitize=address,undefined \
+   tests/test_schedule.c src/schedule.c -o build/host/test_schedule
+exec build/host/test_schedule
