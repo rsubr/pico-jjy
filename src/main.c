@@ -6,6 +6,7 @@
 #include "carrier.h"
 #include "config.h"
 #include "jjy.h"
+#include "lwip/dhcp.h"
 #include "ntp.h"
 #include "pico/critical_section.h"
 #include "pico/cyw43_arch.h"
@@ -205,25 +206,40 @@ static bool wifi_up(void) {
     return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
 }
 
-// Never prints the SSID or password
+// One attempt, on the primary or the fallback network in turn. Never prints the SSID or password.
 static bool wifi_connect(void) {
-    printf("wifi: connecting\n");
+    static bool fallback;
+    if (!config.ssid2[0]) fallback = false;
+    const char *ssid = fallback ? config.ssid2 : config.ssid;
+    const char *password = fallback ? config.password2 : config.password;
+    const char *which = fallback ? "fallback" : "primary";
+
+    printf("wifi: connecting (%s)\n", which);
     cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
-    uint32_t auth = config.password[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
-    int err = cyw43_arch_wifi_connect_async(config.ssid, config.password[0] ? config.password : NULL, auth);
+    // forget the last lease, so an address from the other network cannot count as connected
+    cyw43_arch_lwip_begin();
+    struct netif *n = &cyw43_state.netif[CYW43_ITF_STA];
+    dhcp_release_and_stop(n);
+    dhcp_start(n);
+    cyw43_arch_lwip_end();
+
+    uint32_t auth = password[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
+    int err = cyw43_arch_wifi_connect_async(ssid, password[0] ? password : NULL, auth);
     int status = CYW43_LINK_DOWN;
     absolute_time_t end = make_timeout_time_ms(30000);
     while (!err && !time_reached(end)) {
         status = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
         if (status == CYW43_LINK_UP) {
             cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);    // power save adds latency
-            printf("wifi: connected, IP %s\n", ip4addr_ntoa(netif_ip4_addr(netif_default)));
+            printf("wifi: connected (%s), IP %s\n", which, ip4addr_ntoa(netif_ip4_addr(n)));
+            fallback = false;       // a later reconnect starts with the primary again
             return true;
         }
         if (status < 0) break;
         idle_for(100);
     }
-    printf("wifi: failed (err %d, status %d)\n", err, status);
+    printf("wifi: %s failed (err %d, status %d)\n", which, err, status);
+    fallback = !fallback;
     return false;
 }
 
@@ -268,6 +284,12 @@ int main(void) {
            CARRIER_SYS_HZ, CARRIER_PERIOD, CARRIER_HZ, CARRIER_LOW_CYCLES, CARRIER_PERIOD);
     bool configured = storage_config(&config);
     storage_report();
+#ifdef JJY_TEST_FALLBACK       // the real network becomes the fallback, the primary is bogus
+    strcpy(config.ssid2, config.ssid);
+    strcpy(config.password2, config.password);
+    strcpy(config.ssid, "jjy-test-no-such-net");
+    printf("TEST: bogus primary network\n");
+#endif
 
     while (cyw43_arch_init()) {
         printf("cyw43 init failed, retrying\n");

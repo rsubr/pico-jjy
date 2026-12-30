@@ -36,6 +36,10 @@ set to Tokyo show India time (the frames carry that time's date, day of year and
 reported on the serial log by line number; the SSID and password are never logged. The file must be plain text
 (UTF-8), at most 4 KB.
 
+`ssid2`/`password2` name a fallback network (for example a phone hotspot). The Pico tries `ssid`, then `ssid2`, and
+alternates until one connects; after a lost connection it starts with `ssid` again. Both may stay empty, and a file
+without these keys keeps working.
+
 Reflashing the firmware keeps the drive (it is at flash offset `0x3D0000`). `picotool erase` removes it, and the
 next boot writes an empty template.
 

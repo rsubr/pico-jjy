@@ -10,6 +10,10 @@ const char config_template[] =
     "ssid=\r\n"
     "password=\r\n"
     "\r\n"
+    "; Fallback network, e.g. a phone hotspot, tried when the first one fails. May stay empty.\r\n"
+    "ssid2=\r\n"
+    "password2=\r\n"
+    "\r\n"
     "; Time sent to the watch = Japan time (JST, UTC+9) + offset, as +HH:MM or -HH:MM.\r\n"
     "; A watch set to Tokyo shows India time with -03:30.\r\n"
     "offset=+00:00\r\n"
@@ -95,6 +99,11 @@ bool config_parse(const char *text, size_t len, config_t *c,
         } else if (word_is(key, key_n, "password")) {
             if (!copy_value(c->password, sizeof c->password, val, val_n))
                 FAIL(line, "password longer than 64 bytes");
+        } else if (word_is(key, key_n, "ssid2")) {
+            if (!copy_value(c->ssid2, sizeof c->ssid2, val, val_n)) FAIL(line, "ssid2 longer than 32 bytes");
+        } else if (word_is(key, key_n, "password2")) {
+            if (!copy_value(c->password2, sizeof c->password2, val, val_n))
+                FAIL(line, "password2 longer than 64 bytes");
         } else {
             // these two values cannot contain ; or #, so allow a trailing comment
             for (size_t i = 0; i < val_n; i++)
@@ -115,11 +124,14 @@ bool config_parse(const char *text, size_t len, config_t *c,
     if (!c->ssid[0]) FAIL(0, "ssid is not set");
     size_t p = strlen(c->password);
     if (p && p < 8) FAIL(0, "password shorter than 8 characters");
+    size_t p2 = strlen(c->password2);
+    if (c->ssid2[0] && p2 && p2 < 8) FAIL(0, "password2 shorter than 8 characters");
     return ok;
 #undef FAIL
 }
 
 bool config_equal(const config_t *a, const config_t *b) {
     return !strcmp(a->ssid, b->ssid) && !strcmp(a->password, b->password) &&
+           !strcmp(a->ssid2, b->ssid2) && !strcmp(a->password2, b->password2) &&
            a->offset_min == b->offset_min && a->sleep == b->sleep;
 }

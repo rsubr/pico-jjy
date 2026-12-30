@@ -8,6 +8,8 @@
 typedef struct {
     char ssid[33];
     char password[65];
+    char ssid2[33];         // fallback network; empty = none
+    char password2[65];
     int offset_min;         // transmitted time = JST + offset_min
     bool sleep;             // power saving (parsed, not used yet)
 } config_t;

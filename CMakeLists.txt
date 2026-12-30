@@ -26,6 +26,11 @@ target_compile_definitions(pico_jjy PRIVATE
     PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0
     CFG_TUD_MSC=1
     CFG_TUD_MSC_EP_BUFSIZE=512)
+# hardware test builds, never for normal use
+option(JJY_TEST_FALLBACK "Bogus primary Wi-Fi network" OFF)
+if (JJY_TEST_FALLBACK)
+    target_compile_definitions(pico_jjy PRIVATE JJY_TEST_FALLBACK=1)
+endif ()
 target_compile_options(pico_jjy PRIVATE -Wall -Wextra)
 target_link_libraries(pico_jjy pico_stdlib pico_multicore pico_rand pico_cyw43_arch_lwip_threadsafe_background
     hardware_pio hardware_dma hardware_clocks

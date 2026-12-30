@@ -51,6 +51,14 @@ int main(void) {
         snprintf(t, sizeof t, "ssid=a\noffset=%s\n", bad[i]);
         assert(!parse(t, &c) && reports == 1);
     }
+    assert(parse("ssid=a\nssid2= hot spot \npassword2=hotspot123\n", &c) && !reports);
+    assert(!strcmp(c.ssid2, "hot spot") && !strcmp(c.password2, "hotspot123"));
+    assert(parse("ssid=a\n", &d) && !d.ssid2[0] && !d.password2[0] && !config_equal(&c, &d));
+    assert(parse("ssid=a\nssid2=\npassword2=\n", &d) && !reports);
+    assert(!parse("ssid=a\nssid2=b\npassword2=short\n", &c));
+    assert(!parse("ssid=a\nssid2=123456789012345678901234567890123\n", &c));
+    assert(!parse("ssid2=b\n", &c));       // the primary is still required
+
     assert(!parse("", &c));
     assert(!parse("ssid=\n", &c));
     assert(!parse("ssid=a\npassword=short\n", &c));

@@ -5,6 +5,10 @@
 ssid=
 password=
 
+; Fallback network, e.g. a phone hotspot, tried when the first one fails. May stay empty.
+ssid2=
+password2=
+
 ; Time sent to the watch = Japan time (JST, UTC+9) + offset, as +HH:MM or -HH:MM.
 ; A watch set to Tokyo shows India time with -03:30.
 offset=+00:00
