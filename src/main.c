@@ -20,7 +20,9 @@
 #include "schedule.h"
 #include "storage.h"
 
-#define NTP_HOST "pool.ntp.org"
+// A failed sync moves on to the next name: DNS caches one address per name, and a dead server
+// would otherwise be retried until it expires.
+static const char *const ntp_host[] = {"pool.ntp.org", "0.pool.ntp.org", "1.pool.ntp.org", "2.pool.ntp.org"};
 #define RESYNC_FIRST_S 120      // early second sync to check the first one
 #define RESYNC_S 3600
 #define STALE_S (24 * 3600)
@@ -255,9 +257,11 @@ static bool wifi_connect(void) {
 }
 
 static bool sync_clock(void) {
+    static unsigned host;
     ntp_result_t r;
     led_status(LED_BUSY);
-    if (!ntp_query(NTP_HOST, &r, service)) {
+    if (!ntp_query(ntp_host[host % count_of(ntp_host)], &r, service)) {
+        host++;
         printf("ntp: sync failed\n");
         led_status(LED_FAILED);
         return false;
