@@ -1,0 +1,273 @@
+// JJY 60 kHz time transmitter for Pico 2 W.
+// Core 0: Wi-Fi, NTP, logging, LED. Core 1: keying on true second boundaries.
+#include <stdio.h>
+#include <string.h>
+
+#include "carrier.h"
+#include "jjy.h"
+#include "ntp.h"
+#include "pico/critical_section.h"
+#include "pico/cyw43_arch.h"
+#include "pico/multicore.h"
+#include "pico/stdio_usb.h"
+#include "pico/stdlib.h"
+#include "pico/util/queue.h"
+#include "wifi_secrets.h"       // generated into the build directory
+
+#define NTP_HOST "pool.ntp.org"
+#define RESYNC_FIRST_S 120      // early second sync to check the first one
+#define RESYNC_S 3600
+#define STALE_S (24 * 3600)
+
+// ---- time shared between the cores ----
+static critical_section_t lock;
+static struct {
+    bool valid;
+    int64_t offset_us;
+    uint64_t synced_at;
+} clock_state;
+
+static bool clock_get(int64_t *offset) {
+    critical_section_enter_blocking(&lock);
+    bool ok = clock_state.valid && time_us_64() - clock_state.synced_at < STALE_S * 1000000ull;
+    *offset = clock_state.offset_us;
+    critical_section_exit(&lock);
+    return ok;
+}
+
+// ---- core 1 -> core 0 events ----
+typedef enum { EV_START, EV_STOP, EV_FRAME, EV_RISE, EV_FALL } ev_type_t;
+typedef struct {
+    ev_type_t type;
+    int64_t utc;
+    jjy_sym_t sym;
+    int32_t err_us;             // edge applied this long after its ideal time
+    carrier_probe_t probe;
+    uint8_t frame[60];
+} event_t;
+static queue_t events;
+
+static void emit(const event_t *e) {
+    queue_try_add(&events, e);  // never block the transmitter
+}
+
+// ---- core 1: transmitter ----
+static void tx_core(void) {
+    static event_t ev;
+    static uint8_t frame[60];
+    bool on = false;
+    int64_t sec = 0, frame_min = -1;
+
+    for (;;) {
+        int64_t offset;
+        if (!clock_get(&offset)) {
+            if (on) {
+                carrier_enable(false);
+                on = false;
+                ev.type = EV_STOP;
+                emit(&ev);
+            }
+            sleep_ms(100);
+            continue;
+        }
+        int64_t now = (int64_t)time_us_64() + offset;
+        int64_t ahead = (sec + 1) * 1000000 - now;
+        // follow on from the previous second unless the clock was stepped
+        sec = (!on || ahead < -100000 || ahead > 1100000) ? now / 1000000 + 1 : sec + 1;
+
+        int64_t minute = sec - sec % 60;
+        if (minute != frame_min) {
+            jjy_time_t t;
+            jjy_civil(minute, &t);
+            jjy_encode(&t, frame);
+            frame_min = minute;
+            ev.type = EV_FRAME;
+            ev.utc = minute;
+            memcpy(ev.frame, frame, 60);
+            emit(&ev);
+        }
+        int s = (int)(sec % 60);
+        jjy_edge_t edge[JJY_MAX_EDGES];
+        int n = jjy_second_edges(frame[s], s, edge);
+
+        // wake early, then take the freshest offset for this second
+        while ((int64_t)time_us_64() + offset < sec * 1000000 - 5000) sleep_us(500);
+        if (!clock_get(&offset)) continue;
+        uint64_t start = (uint64_t)(sec * 1000000 - offset);
+
+        if (!on) {
+            busy_wait_until(from_us_since_boot(start - 1000));
+            carrier_set(JJY_OFF);
+            carrier_enable(true);
+            on = true;
+            ev.type = EV_START;
+            ev.utc = sec;
+            emit(&ev);
+        }
+
+        for (int i = 0; i < n; i++) {
+            uint64_t at = start + edge[i].ms * 1000ull;
+            busy_wait_until(from_us_since_boot(at));
+            carrier_set(edge[i].level);
+            int32_t err = (int32_t)(time_us_64() - at);
+            // log the second's start and, for data/marker seconds, the drop
+            if (i == 0 || frame[s] != JJY_CALL) {
+                busy_wait_us(1000);
+                carrier_probe(&ev.probe);
+                ev.type = i ? EV_FALL : EV_RISE;
+                ev.utc = sec;
+                ev.sym = frame[s];
+                ev.err_us = err;
+                emit(&ev);
+            }
+        }
+    }
+}
+
+// ---- core 0 ----
+static const char *const wday_name[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+static absolute_time_t led_off_at;
+static bool led_on;
+
+static void led(bool v) {
+    led_on = v;
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, v);
+}
+
+static void print_probe(const carrier_probe_t *p) {
+    printf("T=%.1f duty=%.3f/%.3f diff=+%.4f/-%.4f amp=%.4f",
+           p->period, p->duty0, p->duty1, p->diff_pos, p->diff_neg, p->amplitude);
+}
+
+// drain transmitter events and run the LED
+static void service(void) {
+    static event_t ev;
+    static const char *const sym_name[] = {"0 (800ms)", "1 (500ms)", "M (200ms)", "C (morse)"};
+    while (queue_try_remove(&events, &ev)) {
+        jjy_time_t t;
+        switch (ev.type) {
+        case EV_START:
+            printf("tx: started, GP0/GP1 driving %d Hz\n", CARRIER_HZ);
+            break;
+        case EV_STOP:
+            printf("tx: stopped (time sync stale), GP0/GP1 idle\n");
+            break;
+        case EV_FRAME:
+            jjy_civil(ev.utc, &t);
+            printf("frame %04d-%02d-%02d %02d:%02d JST %s doy=%d: ", t.year, t.month, t.mday,
+                   t.hour, t.min, wday_name[t.wday], t.yday);
+            for (int i = 0; i < 60; i++) putchar("01MC"[ev.frame[i]]);
+            putchar('\n');
+            break;
+        case EV_RISE:
+            led(true);
+            led_off_at = make_timeout_time_ms(100);
+            jjy_civil(ev.utc, &t);
+            printf("%02d:%02d:%02d JST s%02d %s rise+%ldus ", t.hour, t.min, t.sec, t.sec,
+                   sym_name[ev.sym], (long)ev.err_us);
+            print_probe(&ev.probe);
+            putchar('\n');
+            break;
+        case EV_FALL:
+            printf("  fall+%ldus ", (long)ev.err_us);
+            print_probe(&ev.probe);
+            putchar('\n');
+            break;
+        }
+    }
+    if (led_on && time_reached(led_off_at)) led(false);
+}
+
+static void idle_for(uint32_t ms) {
+    absolute_time_t end = make_timeout_time_ms(ms);
+    do {
+        service();
+        sleep_ms(5);
+    } while (!time_reached(end));
+}
+
+static bool wifi_up(void) {
+    return cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
+}
+
+// Never prints the SSID or password
+static bool wifi_connect(void) {
+    printf("wifi: connecting\n");
+    cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    uint32_t auth = WIFI_PASSWORD[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
+    int err = cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD[0] ? WIFI_PASSWORD : NULL, auth);
+    int status = CYW43_LINK_DOWN;
+    absolute_time_t end = make_timeout_time_ms(30000);
+    while (!err && !time_reached(end)) {
+        status = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+        if (status == CYW43_LINK_UP) {
+            cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);    // power save adds latency
+            printf("wifi: connected, IP %s\n", ip4addr_ntoa(netif_ip4_addr(netif_default)));
+            return true;
+        }
+        if (status < 0) break;
+        idle_for(100);
+    }
+    printf("wifi: failed (err %d, status %d)\n", err, status);
+    return false;
+}
+
+static bool sync_clock(void) {
+    ntp_result_t r;
+    if (!ntp_query(NTP_HOST, &r, service)) {
+        printf("ntp: sync failed\n");
+        return false;
+    }
+    critical_section_enter_blocking(&lock);
+    bool had = clock_state.valid;
+    int64_t step = r.offset_us - clock_state.offset_us;
+    uint64_t age = time_us_64() - clock_state.synced_at;
+    clock_state.offset_us = r.offset_us;
+    clock_state.synced_at = time_us_64();
+    clock_state.valid = true;
+    critical_section_exit(&lock);
+
+    int64_t utc_us = (int64_t)time_us_64() + r.offset_us;
+    jjy_time_t t;
+    jjy_civil(utc_us / 1000000, &t);
+    printf("ntp: synced, %d samples, best rtt %lld us; JST %04d-%02d-%02d %02d:%02d:%02d.%03d\n",
+           r.samples, r.delay_us, t.year, t.month, t.mday, t.hour, t.min, t.sec,
+           (int)(utc_us / 1000 % 1000));
+    if (had) printf("ntp: correction %+lld us after %llu s\n", step, age / 1000000);
+    return true;
+}
+
+int main(void) {
+    stdio_init_all();
+    critical_section_init(&lock);
+    queue_init(&events, sizeof(event_t), 32);
+    carrier_init();             // GP0/GP1 low until the first NTP sync
+
+    // give a serial monitor a moment, but run without one
+    for (int i = 0; i < 80 && !stdio_usb_connected(); i++) sleep_ms(100);
+    printf("\npico-jjy: clk_sys %d Hz / %d = %d Hz carrier; low drive = %d/%d cycles\n",
+           CARRIER_SYS_HZ, CARRIER_PERIOD, CARRIER_HZ, CARRIER_LOW_CYCLES, CARRIER_PERIOD);
+
+    while (cyw43_arch_init()) {
+        printf("cyw43 init failed, retrying\n");
+        sleep_ms(2000);
+    }
+    cyw43_arch_enable_sta_mode();
+    multicore_launch_core1(tx_core);
+
+    absolute_time_t next_sync = get_absolute_time();
+    unsigned syncs = 0;
+    for (;;) {
+        if (!wifi_up()) {
+            if (!wifi_connect()) idle_for(5000);
+            continue;
+        }
+        if (time_reached(next_sync)) {
+            bool ok = sync_clock();
+            if (ok) syncs++;
+            uint32_t wait_s = ok ? (syncs == 1 ? RESYNC_FIRST_S : RESYNC_S) : (syncs ? 60 : 15);
+            next_sync = make_timeout_time_ms(wait_s * 1000);
+        }
+        idle_for(10);
+    }
+}

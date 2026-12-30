@@ -1,0 +1,19 @@
+# build output (embeds Wi-Fi credentials)
+build/
+*.uf2
+*.elf
+*.bin
+*.hex
+*.map
+*.log
+wifi_secrets.h
+
+# local credentials and secret config: never commit
+wifi-details*
+wifi-credentials*
+wifi-*.txt
+jjy.ini
+*.cfg
+!*.example
+
+__pycache__/
