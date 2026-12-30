@@ -20,3 +20,10 @@ sleep=off
 sync_hours=0,1,2,3,4
 wake_before=5
 tx_minutes=15
+
+; LED. connect_blink: flashes per second while connecting (1-10). led_sync: true = follow the
+; JJY signal while transmitting, false = dark. sleep_blink: seconds between flashes while
+; asleep (5-3600), 0 = no flashes.
+connect_blink=10
+led_sync=false
+sleep_blink=30

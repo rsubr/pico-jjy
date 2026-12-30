@@ -16,6 +16,9 @@ typedef struct {
     uint32_t sync_hours;    // bit h: hour h of the transmitted time
     int wake_before;        // minutes
     int tx_minutes;
+    int connect_blink;      // LED flashes per second while connecting, 1..10
+    bool led_sync;          // LED follows the JJY signal while transmitting
+    int sleep_blink;        // seconds between flashes while asleep; 0 = none
 } config_t;
 
 // Returns false if the file cannot be used. Problems are reported through report()

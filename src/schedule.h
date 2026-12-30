@@ -17,3 +17,6 @@ int64_t schedule_window(const schedule_t *s, int64_t local_s);
 // How long to power down with until_s left to the window start; 0 = stay awake.
 // One stage covers at most 7/8 of it, so a slow oscillator cannot overshoot.
 int64_t schedule_sleep_s(int64_t until_s);
+// The next alarm while asleep from start to end (all ms): the next multiple of step after start that
+// is at least 2 s away, or end itself once that would come within 3 s of it. step 0 = no flashes.
+int64_t schedule_next_wake(int64_t start, int64_t end, int64_t now, int64_t step);

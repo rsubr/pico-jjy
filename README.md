@@ -32,10 +32,11 @@ The onboard LED is single-colour green, so states are told apart by pattern:
 
 | Pattern | Meaning |
 |---|---|
-| fast blink (5 per second) | connecting to Wi-Fi or waiting for NTP |
+| fast blink (`connect_blink` per second, default 10) | connecting to Wi-Fi or waiting for NTP |
 | triple flash, pause | Wi-Fi or NTP attempt failed (retries follow), or `JJY.INI` unusable |
-| one flash per second, 0.8 / 0.5 / 0.2 s long | transmitting: on during the full-power part of each JJY second |
-| off | asleep (see power saving), or unpowered |
+| off | transmitting (`led_sync=false`, the default), or unpowered |
+| one flash per second, 0.8 / 0.5 / 0.2 s long | transmitting with `led_sync=true`: on during the full-power part of each JJY second |
+| one short flash every `sleep_blink` s (default 30) | asleep (see power saving) |
 
 ## Power saving (`sleep=on`)
 
@@ -47,6 +48,12 @@ The onboard LED is single-colour green, so states are told apart by pattern:
    `tx_minutes`. With the defaults: 23:55, 00:55, 01:55, 02:55 and 03:55, each until 10 minutes past.
 
 The hours are in the **transmitted** time (JST + `offset`), which is what the watch shows.
+
+While asleep the LED flashes once every `sleep_blink` seconds (default 30, `0` = never). The LED is on the radio
+chip, so each flash is a short wake: the Pico boots, starts the radio chip without joining Wi-Fi, flashes for
+50 ms and powers down again, without starting the USB drive or serial port. That costs some battery; the next
+wake that does start serial logs how many flashes there were and how long each kept the Pico awake. If a flash
+wake hangs, the watchdog restarts into a normal awake period.
 
 **While asleep there is no USB drive and no serial port, and `picotool` cannot reach the board. Unplug it and plug it
 in again**: you get a `tx_minutes` awake window to edit `JJY.INI` (e.g. set `sleep=off`) or to flash. Holding BOOTSEL
@@ -73,6 +80,9 @@ eject it does so after 10 s of no writes). After an eject with no change, replug
 | `sync_hours` | `0,1,2,3,4` | hours (0-23) of the transmitted time when the watch syncs |
 | `wake_before` | `5` | minutes to wake ahead of each of those hours (0-59) |
 | `tx_minutes` | `15` | length of each transmission with `sleep=on` (1-180) |
+| `connect_blink` | `10` | LED flashes per second while connecting (1-10; other numbers are clamped) |
+| `led_sync` | `false` | `true`/`false` (or `on`/`off`): LED follows the JJY signal while transmitting |
+| `sleep_blink` | `30` | seconds between LED flashes while asleep (5-3600), `0` = none |
 
 `offset` is added to Japan time: `-03:30` makes a watch
 set to Tokyo show India time (the frames carry that time's date, day of year and weekday too). Errors are

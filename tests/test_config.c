@@ -71,6 +71,28 @@ int main(void) {
         assert(!parse(t, &c) && reports == 1);
     }
 
+    // LED settings: defaults, clamping, fallbacks
+    assert(parse("ssid=a\n", &c) && c.connect_blink == 10 && !c.led_sync && c.sleep_blink == 30 && !c.sleep);
+    static const struct { const char *s; int blink, sleep_blink; bool sync; int reports; } led[] = {
+        {"connect_blink=1", 1, 30, false, 0},     {"connect_blink=7 ; x", 7, 30, false, 0},
+        {"connect_blink=0", 1, 30, false, 0},     {"connect_blink=-3", 1, 30, false, 0},
+        {"connect_blink=25", 10, 30, false, 0},   {"connect_blink=99999999999", 10, 30, false, 0},
+        {"connect_blink=fast", 10, 30, false, 1}, {"connect_blink=", 10, 30, false, 1},
+        {"connect_blink=2.5", 10, 30, false, 1},  {"led_sync=true", 10, 30, true, 0},
+        {"led_sync=ON", 10, 30, true, 0},         {"led_sync=false", 10, 30, false, 0},
+        {"led_sync=off", 10, 30, false, 0},       {"led_sync=1", 10, 30, false, 1},
+        {"sleep_blink=0", 10, 0, false, 0},       {"sleep_blink=1", 10, 5, false, 0},
+        {"sleep_blink=60", 10, 60, false, 0},     {"sleep_blink=99999", 10, 3600, false, 0},
+        {"sleep_blink=-1", 10, 30, false, 1},     {"sleep_blink=no", 10, 30, false, 1}};
+    for (size_t i = 0; i < sizeof led / sizeof *led; i++) {
+        char t[64];
+        snprintf(t, sizeof t, "ssid=a\n%s\n", led[i].s);
+        assert(parse(t, &d) && reports == led[i].reports && d.connect_blink == led[i].blink);
+        assert(d.sleep_blink == led[i].sleep_blink && d.led_sync == led[i].sync);
+        bool same = led[i].blink == 10 && led[i].sleep_blink == 30 && !led[i].sync;
+        assert(config_equal(&c, &d) == same);
+    }
+
     assert(!parse("", &c));
     assert(!parse("ssid=\n", &c));
     assert(!parse("ssid=a\npassword=short\n", &c));

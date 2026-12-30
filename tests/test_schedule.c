@@ -54,6 +54,18 @@ int main(void) {
         }
     }
 
+    // flash wakes: a 30 s grid from the start of the sleep, ending exactly at the end of it
+    assert(schedule_next_wake(1000, 601000, 1000, 30000) == 31000);
+    assert(schedule_next_wake(1000, 601000, 31000, 30000) == 61000);
+    assert(schedule_next_wake(1000, 601000, 31900, 30000) == 61000);    // the flash took 900 ms
+    assert(schedule_next_wake(1000, 601000, 59500, 30000) == 91000);    // too close: skip one
+    assert(schedule_next_wake(1000, 601000, 571800, 30000) == 601000);
+    assert(schedule_next_wake(1000, 93000, 61500, 30000) == 93000);     // no flash just before the end
+    assert(schedule_next_wake(1000, 601000, 31000, 0) == 601000);       // flashes off
+    int flashes = 0;
+    for (int64_t t = 1000; (t = schedule_next_wake(1000, 601000, t, 30000)) != 601000; t += 900) flashes++;
+    assert(flashes == 19);
+
     puts("all schedule tests passed");
     return 0;
 }

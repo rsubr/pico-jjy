@@ -24,7 +24,14 @@ const char config_template[] =
     "sleep=off\r\n"
     "sync_hours=0,1,2,3,4\r\n"
     "wake_before=5\r\n"
-    "tx_minutes=15\r\n";
+    "tx_minutes=15\r\n"
+    "\r\n"
+    "; LED. connect_blink: flashes per second while connecting (1-10). led_sync: true = follow the\r\n"
+    "; JJY signal while transmitting, false = dark. sleep_blink: seconds between flashes while\r\n"
+    "; asleep (5-3600), 0 = no flashes.\r\n"
+    "connect_blink=10\r\n"
+    "led_sync=false\r\n"
+    "sleep_blink=30\r\n";
 
 static bool is_space(char c) {
     return c == ' ' || c == '\t' || c == '\r';
@@ -74,6 +81,21 @@ static bool parse_number(const char *s, size_t n, int min, int max, int *out) {
     return true;
 }
 
+// A whole number with optional sign, clamped to min..max
+static bool parse_clamped(const char *s, size_t n, int min, int max, int *out) {
+    size_t i = 0;
+    int sign = 1, v = 0;
+    if (i < n && (s[i] == '+' || s[i] == '-')) sign = s[i++] == '-' ? -1 : 1;
+    if (i == n) return false;
+    for (; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') return false;
+        if (v < 100000) v = v * 10 + s[i] - '0';    // far past any limit: stop growing
+    }
+    v *= sign;
+    *out = v < min ? min : v > max ? max : v;
+    return true;
+}
+
 // Hours 0..23 separated by commas
 static bool parse_hours(const char *s, size_t n, uint32_t *out) {
     uint32_t mask = 0;
@@ -110,6 +132,8 @@ bool config_parse(const char *text, size_t len, config_t *c,
     c->sync_hours = 0x1F;
     c->wake_before = 5;
     c->tx_minutes = 15;
+    c->connect_blink = 10;
+    c->sleep_blink = 30;
     if (len >= 2 && (!memcmp(text, "\xff\xfe", 2) || !memcmp(text, "\xfe\xff", 2))) {
         report(0, "file is UTF-16; save it as plain text (UTF-8)");
         return false;
@@ -165,6 +189,24 @@ bool config_parse(const char *text, size_t len, config_t *c,
             } else if (word_is(key, key_n, "tx_minutes")) {
                 if (!parse_number(val, val_n, 1, 180, &c->tx_minutes))
                     FAIL(line, "tx_minutes must be 1-180");
+            // LED settings are cosmetic: a bad value means the default, not an unusable file
+            } else if (word_is(key, key_n, "connect_blink")) {
+                if (!parse_clamped(val, val_n, 1, 10, &c->connect_blink)) {
+                    c->connect_blink = 10;
+                    report(line, "connect_blink must be 1-10; using 10");
+                }
+            } else if (word_is(key, key_n, "led_sync")) {
+                c->led_sync = word_is(val, val_n, "true") || word_is(val, val_n, "on");
+                if (!c->led_sync && !word_is(val, val_n, "false") && !word_is(val, val_n, "off"))
+                    report(line, "led_sync must be true or false; using false");
+            } else if (word_is(key, key_n, "sleep_blink")) {
+                int v;
+                if (val_n && val[0] != '-' && parse_clamped(val, val_n, 0, 3600, &v))
+                    c->sleep_blink = v && v < 5 ? 5 : v;
+                else {
+                    c->sleep_blink = 30;
+                    report(line, "sleep_blink must be 0 or 5-3600 seconds; using 30");
+                }
             } else {
                 report(line, "ignored: unknown key");
             }
@@ -184,5 +226,6 @@ bool config_equal(const config_t *a, const config_t *b) {
            !strcmp(a->ssid2, b->ssid2) && !strcmp(a->password2, b->password2) &&
            a->offset_min == b->offset_min && a->sleep == b->sleep &&
            a->sync_hours == b->sync_hours && a->wake_before == b->wake_before &&
-           a->tx_minutes == b->tx_minutes;
+           a->tx_minutes == b->tx_minutes && a->connect_blink == b->connect_blink &&
+           a->led_sync == b->led_sync && a->sleep_blink == b->sleep_blink;
 }

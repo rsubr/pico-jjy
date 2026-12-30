@@ -17,3 +17,10 @@ int64_t schedule_sleep_s(int64_t until_s) {
     int64_t margin = until_s / 8 > 60 ? until_s / 8 : 60;
     return until_s - margin;
 }
+
+int64_t schedule_next_wake(int64_t start, int64_t end, int64_t now, int64_t step) {
+    if (step <= 0) return end;
+    int64_t t = start + ((now - start) / step + 1) * step;
+    if (t < now + 2000) t += step;
+    return t > end - 3000 ? end : t;
+}

@@ -193,12 +193,12 @@ static void service(void) {
             printf("%02d:%02d:%02d %s s%02d %s rise+%ldus ", t.hour, t.min, t.sec, tx_label(), t.sec,
                    sym_name[ev.sym], (long)ev.err_us);
             print_probe(&ev.probe);
-            printf(" led=%d\n", tx_full);
+            printf(" led=%d\n", led_lit());
             break;
         case EV_FALL:
             printf("  fall+%ldus ", (long)ev.err_us);
             print_probe(&ev.probe);
-            printf(" led=%d\n", tx_full);
+            printf(" led=%d\n", led_lit());
             break;
         }
     }
@@ -316,11 +316,12 @@ static void power_step(void) {
     jjy_civil(window - 9 * 3600 - config.offset_min * 60, config.offset_min, &t);
     printf("sleep: next window starts %04d-%02d-%02d %02d:%02d:%02d (%s)%s\n", t.year, t.month, t.mday,
            t.hour, t.min, t.sec, tx_label(), synced ? "" : ", time estimated (no NTP)");
-    power_sleep(utc_ms, seconds);
+    power_sleep(utc_ms, seconds, config.sleep_blink);
 }
 
 int main(void) {
     woke = power_woke();
+    power_blink_if_due();       // while asleep: flash and power down again
     storage_init();             // before USB exposes the drive
     stdio_init_all();
     critical_section_init(&lock);
@@ -334,14 +335,18 @@ int main(void) {
     bool configured = storage_config(&config);
     storage_report();
     if (woke) printf("sleep: woke up\n");
+    power_report();
     if (power_down_failed()) printf("sleep: the last power-down failed, restarted by the watchdog\n");
     schedule = (schedule_t){config.sync_hours, config.wake_before * 60, config.tx_minutes * 60, 3600};
 #ifdef JJY_TEST_SLEEP       // a "watch sync" every 400 s: 30 s early, 60 s long
     config.sleep = true;
     schedule = (schedule_t){0xFFFFFF, 30, 60, 400};
+    config.sleep_blink = 20;
     printf("TEST: short sleep cycle\n");
 #endif
     tx_hold = configured && config.sleep;
+    // an unusable file still has parsed (or default) LED settings
+    if (config.connect_blink) led_config(config.connect_blink, config.led_sync);
 #ifdef JJY_TEST_FALLBACK       // the real network becomes the fallback, the primary is bogus
     strcpy(config.ssid2, config.ssid);
     strcpy(config.password2, config.password);

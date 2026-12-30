@@ -10,6 +10,9 @@ typedef enum {
     LED_SIGNAL,     // transmitting: on during full power
 } led_mode_t;
 
+// connect_blink: flashes per second in LED_BUSY. sync: follow the signal in LED_SIGNAL, else dark.
+void led_config(int connect_blink, bool sync);
+bool led_lit(void);
 // What to show while not transmitting
 void led_status(led_mode_t mode);
 // Call often. edge_us is time_us_32() of the last signal edge, for the lag measurement.
