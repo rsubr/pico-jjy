@@ -1,0 +1,57 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      PICO_SDK_VERSION: 2.3.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+
+      - name: Fetch pico-sdk
+        run: |
+          git clone --depth 1 --branch "$PICO_SDK_VERSION" https://github.com/raspberrypi/pico-sdk "$RUNNER_TEMP/pico-sdk"
+          git -C "$RUNNER_TEMP/pico-sdk" submodule update --init --depth 1 lib/tinyusb lib/cyw43-driver lib/lwip
+
+      - name: Host tests
+        run: tests/run.sh
+
+      - name: Build for Pico 2 W
+        run: |
+          cmake -S . -B build -DPICO_SDK_PATH="$RUNNER_TEMP/pico-sdk" -DPICO_BOARD=pico2_w -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)"
+
+      - name: Package
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p dist/files
+          cp build/pico_jjy.uf2 "dist/files/pico-jjy-$version.uf2"
+          sed 's/$/\r/' jjy.ini.example > dist/files/JJY.INI
+          cp README.md dist/files/
+          # the shipped settings must not name a network
+          for key in ssid password ssid2 password2; do
+            grep -qx "$key="$'\r' dist/files/JJY.INI
+          done
+          (cd dist/files && zip -X "../pico-jjy-$version.zip" "pico-jjy-$version.uf2" JJY.INI README.md)
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/pico-jjy-*.zip --verify-tag --generate-notes \
+            --title "pico-jjy ${GITHUB_REF_NAME#v}"

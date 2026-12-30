@@ -59,7 +59,7 @@ int main(void) {
     assert(!parse("ssid=a\nssid2=123456789012345678901234567890123\n", &c));
     assert(!parse("ssid2=b\n", &c));       // the primary is still required
 
-    assert(parse("ssid=a\n", &c) && c.sync_hours == 0x1F && c.wake_before == 5 && c.tx_minutes == 15);
+    assert(parse("ssid=a\n", &c) && c.sync_hours == 0x1F && c.wake_before == 5 && c.tx_minutes == 25);
     assert(parse("ssid=a\nsync_hours= 23, 0 ,12 ; x\nwake_before=0\ntx_minutes=180\n", &d) && !reports);
     assert(d.sync_hours == (1u << 23 | 1u << 12 | 1) && !d.wake_before && d.tx_minutes == 180);
     assert(!config_equal(&c, &d));
@@ -142,6 +142,17 @@ int main(void) {
     assert(!parse("ssid=123456789012345678901234567890123\n", &c));
     assert(!parse("\xff\xfes", &c));
     assert(!parse(config_template, &c) && reports == 1);    // only the empty ssid
+
+    // jjy.ini.example (shipped in releases) is the template with LF line ends
+    static char example[CONFIG_MAX_BYTES], plain[CONFIG_MAX_BYTES];
+    FILE *f = fopen("jjy.ini.example", "rb");
+    assert(f);
+    example[fread(example, 1, sizeof example - 1, f)] = 0;
+    fclose(f);
+    size_t n = 0;
+    for (const char *t = config_template; *t; t++)
+        if (*t != '\r') plain[n++] = *t;
+    assert(!strcmp(example, plain));
 
     // ---- FAT ----
     static char buf[CONFIG_MAX_BYTES];

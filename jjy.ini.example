@@ -19,7 +19,7 @@ offset=+00:00
 sleep=off
 sync_hours=0,1,2,3,4
 wake_before=5
-tx_minutes=15
+tx_minutes=25
 
 ; LED. connect_blink: flashes per second while connecting (1-10). led_mode, while transmitting:
 ; heartbeat = two short flashes every 5 s, sync = follow the JJY signal, off = dark.

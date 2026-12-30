@@ -24,7 +24,7 @@ const char config_template[] =
     "sleep=off\r\n"
     "sync_hours=0,1,2,3,4\r\n"
     "wake_before=5\r\n"
-    "tx_minutes=15\r\n"
+    "tx_minutes=25\r\n"
     "\r\n"
     "; LED. connect_blink: flashes per second while connecting (1-10). led_mode, while transmitting:\r\n"
     "; heartbeat = two short flashes every 5 s, sync = follow the JJY signal, off = dark.\r\n"
@@ -137,7 +137,7 @@ void config_defaults(config_t *c) {
     memset(c, 0, sizeof *c);
     c->sync_hours = 0x1F;
     c->wake_before = 5;
-    c->tx_minutes = 15;
+    c->tx_minutes = 25;
     c->connect_blink = 10;
     c->gpio1 = ANTENNA_GPIO1;
     c->gpio2 = ANTENNA_GPIO2;
