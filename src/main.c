@@ -5,6 +5,8 @@
 
 #include "carrier.h"
 #include "config.h"
+#include "hardware/powman.h"
+#include "hardware/watchdog.h"
 #include "jjy.h"
 #include "led.h"
 #include "lwip/dhcp.h"
@@ -175,10 +177,10 @@ static void service(void) {
         update_led();   // so the LED state logged below is the one for this event
         switch (ev.type) {
         case EV_START:
-            printf("tx: started, GP0/GP1 driving %d Hz\n", CARRIER_HZ);
+            printf("tx: started, GP%d/GP%d driving %d Hz\n", config.gpio1, config.gpio2, CARRIER_HZ);
             break;
         case EV_STOP:
-            printf("tx: stopped, GP0/GP1 idle\n");
+            printf("tx: stopped, GP%d/GP%d idle\n", config.gpio1, config.gpio2);
             break;
         case EV_FRAME:
             jjy_civil(ev.utc, config.offset_min, &t);
@@ -327,14 +329,17 @@ int main(void) {
     stdio_init_all();
     critical_section_init(&lock);
     queue_init(&events, sizeof(event_t), 32);
-    carrier_init();             // GP0/GP1 low until the first NTP sync
+    bool configured = storage_config(&config);     // defaults where the file says nothing usable
+    carrier_init(config.gpio1, config.gpio2);      // antenna pins low until the first NTP sync
 
     // give a serial monitor a moment, but run without one
     for (int i = 0; i < (woke ? 30 : 80) && !stdio_usb_connected(); i++) sleep_ms(100);
     printf("\npico-jjy: clk_sys %d Hz / %d = %d Hz carrier; low drive = %d/%d cycles\n",
            CARRIER_SYS_HZ, CARRIER_PERIOD, CARRIER_HZ, CARRIER_LOW_CYCLES, CARRIER_PERIOD);
-    bool configured = storage_config(&config);
+    printf("reset: chip_reset 0x%08lx, watchdog reason 0x%lx%s\n", (unsigned long)powman_hw->chip_reset,
+           (unsigned long)watchdog_hw->reason, watchdog_enable_caused_reboot() ? " (watchdog timeout)" : "");
     storage_report();
+    printf("antenna: GP%d/GP%d\n", config.gpio1, config.gpio2);
     if (woke) printf("sleep: woke up\n");
     power_report();
     if (power_down_failed()) printf("sleep: the last power-down failed, restarted by the watchdog\n");

@@ -62,7 +62,8 @@ PA1 = 0.
 
 ## Output levels
 
-`src/carrier.c` plays the waveform with PIO and DMA on GP0/GP1. Full level is antiphase square waves. The 10% level
+`src/carrier.c` plays the waveform with PIO and DMA on two configurable GPIOs (default GP0/GP1); it writes a
+full GPIO bit mask per segment and therefore keeps all of pio0 for itself. Full level is antiphase square waves. The 10% level
 keeps both pins driven with differential pulses 80 of 2500 cycles wide (derived, not checked on a scope).
 Antenna current also depends on its tuning; whether the antenna has a resonating capacitor is unknown.
 

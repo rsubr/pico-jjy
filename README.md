@@ -7,7 +7,10 @@ time code (JST, plus an optional offset) so that a radio-controlled watch or clo
 
     GP0 (pin 1) -- 220 ohm -- 60 kHz ferrite antenna -- GP1 (pin 2)
 
-GP0 and GP1 drive the antenna differentially. Put the antenna next to the watch, parallel to its ferrite rod.
+GP0 and GP1 drive the antenna differentially. Other pins can be set with `antenna_gpio1` / `antenna_gpio2` in
+`JJY.INI`. These are GP numbers, not physical pin numbers (GP0 = pin 1, GP1 = pin 2, GP15 = pin 20). Any two
+different pins of GP0-GP22 and GP26-GP28 work, adjacent or not; GP23-25 and GP29 are used by the board itself. A bad
+or identical pair falls back to GP0/GP1 with a serial message. Put the antenna next to the watch, parallel to its ferrite rod.
 
 ## Build
 
@@ -76,6 +79,7 @@ eject it does so after 10 s of no writes). After an eject with no change, replug
 |---|---|---|
 | `ssid`, `password` | empty | Wi-Fi network (2.4 GHz); empty password = open network |
 | `ssid2`, `password2` | empty | fallback network; may stay empty |
+| `antenna_gpio1`, `antenna_gpio2` | `0`, `1` | antenna pins as GP numbers (physical pins 1, 2), see Wiring |
 | `offset` | `+00:00` | transmitted time minus JST, `+HH:MM` / `-HH:MM` |
 | `sleep` | `off` | power saving, see above |
 | `sync_hours` | `0,1,2,3,4` | hours (0-23) of the transmitted time when the watch syncs |

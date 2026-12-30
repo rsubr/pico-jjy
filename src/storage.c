@@ -38,6 +38,7 @@ static void note(int line, const char *msg) {
 static bool load_config(config_t *c) {
     static char text[CONFIG_MAX_BYTES];
     problem_count = 0;
+    config_defaults(c);             // used as far as they go even without a readable file
     int n = fat_read(volume, CONFIG_NAME, text, sizeof text);
     if (n < 0) {
         note(0, n == FAT_NOT_FOUND ? "no JJY.INI on the drive"

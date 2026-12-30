@@ -31,7 +31,12 @@ const char config_template[] =
     "; sleep_blink: seconds between flashes while asleep (5-3600), 0 = no flashes.\r\n"
     "connect_blink=10\r\n"
     "led_mode=heartbeat\r\n"
-    "sleep_blink=0\r\n";
+    "sleep_blink=0\r\n"
+    "\r\n"
+    "; Antenna outputs, as GP numbers (not physical pin numbers): GP0 = pin 1, GP1 = pin 2.\r\n"
+    "; Any two different pins of GP0-GP22 and GP26-GP28.\r\n"
+    "antenna_gpio1=0\r\n"
+    "antenna_gpio2=1\r\n";
 
 static bool is_space(char c) {
     return c == ' ' || c == '\t' || c == '\r';
@@ -124,15 +129,26 @@ static bool copy_value(char *dst, size_t size, const char *s, size_t n) {
     return true;
 }
 
-bool config_parse(const char *text, size_t len, config_t *c,
-                  void (*report)(int line, const char *msg)) {
-    bool ok = true;
-#define FAIL(line, msg) (ok = false, report(line, msg))
+bool config_gpio_ok(int gpio) {
+    return (gpio >= 0 && gpio <= 22) || (gpio >= 26 && gpio <= 28);
+}
+
+void config_defaults(config_t *c) {
     memset(c, 0, sizeof *c);
     c->sync_hours = 0x1F;
     c->wake_before = 5;
     c->tx_minutes = 15;
     c->connect_blink = 10;
+    c->gpio1 = ANTENNA_GPIO1;
+    c->gpio2 = ANTENNA_GPIO2;
+}
+
+bool config_parse(const char *text, size_t len, config_t *c,
+                  void (*report)(int line, const char *msg)) {
+    bool ok = true;
+#define FAIL(line, msg) (ok = false, report(line, msg))
+    config_defaults(c);
+    bool gpio_bad = false;
     if (len >= 2 && (!memcmp(text, "\xff\xfe", 2) || !memcmp(text, "\xfe\xff", 2))) {
         report(0, "file is UTF-16; save it as plain text (UTF-8)");
         return false;
@@ -210,11 +226,23 @@ bool config_parse(const char *text, size_t len, config_t *c,
                     c->sleep_blink = 0;
                     report(line, "sleep_blink must be 0 or 5-3600 seconds; using 0");
                 }
+            // a bad antenna pin keeps both defaults, never half of the user's pair
+            } else if (word_is(key, key_n, "antenna_gpio1") || word_is(key, key_n, "antenna_gpio2")) {
+                int *gpio = key[key_n - 1] == '1' ? &c->gpio1 : &c->gpio2;
+                if (!parse_number(val, val_n, 0, 99, gpio) || !config_gpio_ok(*gpio)) {
+                    gpio_bad = true;
+                    report(line, "antenna pin must be a GP number 0-22 or 26-28; using GP0/GP1");
+                }
             } else {
                 report(line, "ignored: unknown key");
             }
         }
     }
+    if (!gpio_bad && c->gpio1 == c->gpio2) {
+        gpio_bad = true;
+        report(0, "antenna_gpio1 and antenna_gpio2 are the same pin; using GP0/GP1");
+    }
+    if (gpio_bad) c->gpio1 = ANTENNA_GPIO1, c->gpio2 = ANTENNA_GPIO2;
     if (!c->ssid[0]) FAIL(0, "ssid is not set");
     size_t p = strlen(c->password);
     if (p && p < 8) FAIL(0, "password shorter than 8 characters");
@@ -230,5 +258,6 @@ bool config_equal(const config_t *a, const config_t *b) {
            a->offset_min == b->offset_min && a->sleep == b->sleep &&
            a->sync_hours == b->sync_hours && a->wake_before == b->wake_before &&
            a->tx_minutes == b->tx_minutes && a->connect_blink == b->connect_blink &&
-           a->led_mode == b->led_mode && a->sleep_blink == b->sleep_blink;
+           a->led_mode == b->led_mode && a->sleep_blink == b->sleep_blink &&
+           a->gpio1 == b->gpio1 && a->gpio2 == b->gpio2;
 }

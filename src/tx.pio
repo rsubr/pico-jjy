@@ -1,31 +1,32 @@
-; Waveform player for GP0/GP1. Each FIFO word is one segment:
-;   bits [1:0]  pin levels (bit 0 = GP0, bit 1 = GP1)
-;   bits [31:2] duration in cycles - 3
+; Waveform player for any two GPIOs. Each segment is two FIFO words:
+;   word 0: levels, one bit per GPIO number (only pins handed to this PIO react)
+;   word 1: duration in cycles - 3
 .program wave
 .wrap_target
-    out pins, 2
-    out x, 30
+    out pins, 32
+    out x, 32
 hold:
     jmp x-- hold
 .wrap
 
-; Samples GP0/GP1 once per clk_sys cycle (on-device verification)
+; Samples one pin once per clk_sys cycle (on-device verification)
 .program probe
-    in pins, 2
+    in pins, 1
 
 % c-sdk {
-static inline void wave_program_init(PIO pio, uint sm, uint offset, uint pin_base) {
+static inline void wave_program_init(PIO pio, uint sm, uint offset, uint32_t pin_mask) {
     pio_sm_config c = wave_program_get_default_config(offset);
-    sm_config_set_out_pins(&c, pin_base, 2);
-    sm_config_set_out_shift(&c, true, true, 32);    // LSB first, autopull
+    sm_config_set_out_pins(&c, 0, 32);
+    sm_config_set_out_shift(&c, true, true, 32);    // autopull
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
     sm_config_set_clkdiv_int_frac(&c, 1, 0);
     pio_sm_init(pio, sm, offset, &c);
-    pio_sm_set_consecutive_pindirs(pio, sm, pin_base, 2, true);
+    pio_sm_set_pindirs_with_mask(pio, sm, pin_mask, pin_mask);
 }
 
-static inline void probe_program_init(PIO pio, uint sm, uint offset, uint pin_base) {
+static inline void probe_program_init(PIO pio, uint sm, uint offset, uint pin) {
     pio_sm_config c = probe_program_get_default_config(offset);
-    sm_config_set_in_pins(&c, pin_base);
+    sm_config_set_in_pins(&c, pin);
     sm_config_set_in_shift(&c, true, true, 32);     // first sample ends up in the LSBs
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
     sm_config_set_clkdiv_int_frac(&c, 1, 0);

@@ -105,6 +105,36 @@ int main(void) {
         assert(config_equal(&c, &d) == same);
     }
 
+    // antenna pins
+    assert(parse("ssid=a\n", &c) && c.gpio1 == 0 && c.gpio2 == 1 && !reports);
+    assert(!parse("\xff\xfes", &d) && d.gpio1 == 0 && d.gpio2 == 1);
+    static const struct { const char *s; int g1, g2, reports; } pin[] = {
+        {"antenna_gpio1=0\nantenna_gpio2=1", 0, 1, 0},
+        {"antenna_gpio1=15 ; pin 20\nantenna_gpio2=2", 15, 2, 0},
+        {"antenna_gpio1=22\nantenna_gpio2=28", 22, 28, 0},
+        {"antenna_gpio1=26\nantenna_gpio2=27", 26, 27, 0},
+        {"antenna_gpio1=1\nantenna_gpio2=0", 1, 0, 0},
+        {"antenna_gpio1=5", 5, 1, 0},
+        {"antenna_gpio2=5", 0, 5, 0},
+        {"antenna_gpio1=1", 0, 1, 1},                        // same as the default second pin
+        {"antenna_gpio1=7\nantenna_gpio2=7", 0, 1, 1},
+        {"antenna_gpio1=23\nantenna_gpio2=5", 0, 1, 1},
+        {"antenna_gpio1=5\nantenna_gpio2=24", 0, 1, 1},
+        {"antenna_gpio1=25", 0, 1, 1},
+        {"antenna_gpio1=29", 0, 1, 1},
+        {"antenna_gpio1=30", 0, 1, 1},
+        {"antenna_gpio1=-1", 0, 1, 1},
+        {"antenna_gpio1=GP2", 0, 1, 1},
+        {"antenna_gpio1=", 0, 1, 1}};
+    for (size_t i = 0; i < sizeof pin / sizeof *pin; i++) {
+        char t[96];
+        snprintf(t, sizeof t, "ssid=a\n%s\n", pin[i].s);
+        assert(parse(t, &d) && reports == pin[i].reports);   // never makes the file unusable
+        assert(d.gpio1 == pin[i].g1 && d.gpio2 == pin[i].g2);
+        assert(parse("ssid=a\n", &c));
+        assert(config_equal(&c, &d) == (pin[i].g1 == 0 && pin[i].g2 == 1));
+    }
+
     assert(!parse("", &c));
     assert(!parse("ssid=\n", &c));
     assert(!parse("ssid=a\npassword=short\n", &c));

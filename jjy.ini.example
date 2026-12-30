@@ -27,3 +27,8 @@ tx_minutes=15
 connect_blink=10
 led_mode=heartbeat
 sleep_blink=0
+
+; Antenna outputs, as GP numbers (not physical pin numbers): GP0 = pin 1, GP1 = pin 2.
+; Any two different pins of GP0-GP22 and GP26-GP28.
+antenna_gpio1=0
+antenna_gpio2=1
