@@ -26,12 +26,12 @@ const char config_template[] =
     "wake_before=5\r\n"
     "tx_minutes=15\r\n"
     "\r\n"
-    "; LED. connect_blink: flashes per second while connecting (1-10). led_sync: true = follow the\r\n"
-    "; JJY signal while transmitting, false = dark. sleep_blink: seconds between flashes while\r\n"
-    "; asleep (5-3600), 0 = no flashes.\r\n"
+    "; LED. connect_blink: flashes per second while connecting (1-10). led_mode, while transmitting:\r\n"
+    "; heartbeat = two short flashes every 5 s, sync = follow the JJY signal, off = dark.\r\n"
+    "; sleep_blink: seconds between flashes while asleep (5-3600), 0 = no flashes.\r\n"
     "connect_blink=10\r\n"
-    "led_sync=false\r\n"
-    "sleep_blink=30\r\n";
+    "led_mode=heartbeat\r\n"
+    "sleep_blink=0\r\n";
 
 static bool is_space(char c) {
     return c == ' ' || c == '\t' || c == '\r';
@@ -133,7 +133,6 @@ bool config_parse(const char *text, size_t len, config_t *c,
     c->wake_before = 5;
     c->tx_minutes = 15;
     c->connect_blink = 10;
-    c->sleep_blink = 30;
     if (len >= 2 && (!memcmp(text, "\xff\xfe", 2) || !memcmp(text, "\xfe\xff", 2))) {
         report(0, "file is UTF-16; save it as plain text (UTF-8)");
         return false;
@@ -195,17 +194,21 @@ bool config_parse(const char *text, size_t len, config_t *c,
                     c->connect_blink = 10;
                     report(line, "connect_blink must be 1-10; using 10");
                 }
+            } else if (word_is(key, key_n, "led_mode")) {
+                c->led_mode = LED_TX_HEARTBEAT;
+                if (word_is(val, val_n, "sync")) c->led_mode = LED_TX_SYNC;
+                else if (word_is(val, val_n, "off")) c->led_mode = LED_TX_OFF;
+                else if (!word_is(val, val_n, "heartbeat"))
+                    report(line, "led_mode must be heartbeat, sync or off; using heartbeat");
             } else if (word_is(key, key_n, "led_sync")) {
-                c->led_sync = word_is(val, val_n, "true") || word_is(val, val_n, "on");
-                if (!c->led_sync && !word_is(val, val_n, "false") && !word_is(val, val_n, "off"))
-                    report(line, "led_sync must be true or false; using false");
+                // replaced by led_mode: old files still load, the value is ignored
             } else if (word_is(key, key_n, "sleep_blink")) {
                 int v;
                 if (val_n && val[0] != '-' && parse_clamped(val, val_n, 0, 3600, &v))
                     c->sleep_blink = v && v < 5 ? 5 : v;
                 else {
-                    c->sleep_blink = 30;
-                    report(line, "sleep_blink must be 0 or 5-3600 seconds; using 30");
+                    c->sleep_blink = 0;
+                    report(line, "sleep_blink must be 0 or 5-3600 seconds; using 0");
                 }
             } else {
                 report(line, "ignored: unknown key");
@@ -227,5 +230,5 @@ bool config_equal(const config_t *a, const config_t *b) {
            a->offset_min == b->offset_min && a->sleep == b->sleep &&
            a->sync_hours == b->sync_hours && a->wake_before == b->wake_before &&
            a->tx_minutes == b->tx_minutes && a->connect_blink == b->connect_blink &&
-           a->led_sync == b->led_sync && a->sleep_blink == b->sleep_blink;
+           a->led_mode == b->led_mode && a->sleep_blink == b->sleep_blink;
 }

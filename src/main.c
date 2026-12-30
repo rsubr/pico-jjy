@@ -187,6 +187,7 @@ static void service(void) {
             for (int i = 0; i < 60; i++) putchar("01MC"[ev.frame[i]]);
             putchar('\n');
             printf("led: max lag %lu us\n", (unsigned long)led_take_max_lag_us());
+            led_report_heartbeat();
             break;
         case EV_RISE:
             jjy_civil(ev.utc, config.offset_min, &t);
@@ -346,7 +347,7 @@ int main(void) {
 #endif
     tx_hold = configured && config.sleep;
     // an unusable file still has parsed (or default) LED settings
-    if (config.connect_blink) led_config(config.connect_blink, config.led_sync);
+    if (config.connect_blink) led_config(config.connect_blink, config.led_mode);
 #ifdef JJY_TEST_FALLBACK       // the real network becomes the fallback, the primary is bogus
     strcpy(config.ssid2, config.ssid);
     strcpy(config.password2, config.password);

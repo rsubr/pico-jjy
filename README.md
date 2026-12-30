@@ -34,9 +34,10 @@ The onboard LED is single-colour green, so states are told apart by pattern:
 |---|---|
 | fast blink (`connect_blink` per second, default 10) | connecting to Wi-Fi or waiting for NTP |
 | triple flash, pause | Wi-Fi or NTP attempt failed (retries follow), or `JJY.INI` unusable |
-| off | transmitting (`led_sync=false`, the default), or unpowered |
-| one flash per second, 0.8 / 0.5 / 0.2 s long | transmitting with `led_sync=true`: on during the full-power part of each JJY second |
-| one short flash every `sleep_blink` s (default 30) | asleep (see power saving) |
+| two 50 ms flashes every 5 s | transmitting (`led_mode=heartbeat`, the default) |
+| one flash per second, 0.8 / 0.5 / 0.2 s long | transmitting with `led_mode=sync`: on during the full-power part of each JJY second |
+| off | transmitting with `led_mode=off`, asleep, or unpowered |
+| one short flash every `sleep_blink` s | asleep with `sleep_blink` set (default `0` = stays off) |
 
 ## Power saving (`sleep=on`)
 
@@ -49,11 +50,11 @@ The onboard LED is single-colour green, so states are told apart by pattern:
 
 The hours are in the **transmitted** time (JST + `offset`), which is what the watch shows.
 
-While asleep the LED flashes once every `sleep_blink` seconds (default 30, `0` = never). The LED is on the radio
-chip, so each flash is a short wake: the Pico boots, starts the radio chip without joining Wi-Fi, flashes for
-50 ms and powers down again, without starting the USB drive or serial port. That costs some battery; the next
-wake that does start serial logs how many flashes there were and how long each kept the Pico awake. If a flash
-wake hangs, the watchdog restarts into a normal awake period.
+While asleep the LED stays off by default. With `sleep_blink` set it flashes once every that many seconds. The
+LED is on the radio chip, so each flash is a short wake: the Pico boots, starts the radio chip without joining
+Wi-Fi, flashes for 50 ms and powers down again, without starting the USB drive or serial port. That costs some
+battery; the next wake that does start serial logs how many flashes there were and how long each kept the Pico
+awake. If a flash wake hangs, the watchdog restarts into a normal awake period.
 
 **While asleep there is no USB drive and no serial port, and `picotool` cannot reach the board. Unplug it and plug it
 in again**: you get a `tx_minutes` awake window to edit `JJY.INI` (e.g. set `sleep=off`) or to flash. Holding BOOTSEL
@@ -81,13 +82,15 @@ eject it does so after 10 s of no writes). After an eject with no change, replug
 | `wake_before` | `5` | minutes to wake ahead of each of those hours (0-59) |
 | `tx_minutes` | `15` | length of each transmission with `sleep=on` (1-180) |
 | `connect_blink` | `10` | LED flashes per second while connecting (1-10; other numbers are clamped) |
-| `led_sync` | `false` | `true`/`false` (or `on`/`off`): LED follows the JJY signal while transmitting |
-| `sleep_blink` | `30` | seconds between LED flashes while asleep (5-3600), `0` = none |
+| `led_mode` | `heartbeat` | LED while transmitting: `heartbeat`, `sync` or `off` (see LED) |
+| `sleep_blink` | `0` | seconds between LED flashes while asleep (5-3600), `0` = none |
 
 `offset` is added to Japan time: `-03:30` makes a watch
 set to Tokyo show India time (the frames carry that time's date, day of year and weekday too). Errors are
 reported on the serial log by line number; the SSID and password are never logged. The file must be plain text
 (UTF-8), at most 4 KB.
+
+The older `led_sync` key is ignored; use `led_mode`.
 
 `ssid2`/`password2` name a fallback network (for example a phone hotspot). The Pico tries `ssid`, then `ssid2`, and
 alternates until one connects; after a lost connection it starts with `ssid` again. Both may stay empty, and a file

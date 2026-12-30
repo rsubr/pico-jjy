@@ -6,6 +6,13 @@
 
 #define CONFIG_MAX_BYTES 4096
 
+// What the LED shows while transmitting
+typedef enum {
+    LED_TX_HEARTBEAT,       // the default
+    LED_TX_SYNC,            // follows the JJY signal
+    LED_TX_OFF,
+} led_tx_t;
+
 typedef struct {
     char ssid[33];
     char password[65];
@@ -17,7 +24,7 @@ typedef struct {
     int wake_before;        // minutes
     int tx_minutes;
     int connect_blink;      // LED flashes per second while connecting, 1..10
-    bool led_sync;          // LED follows the JJY signal while transmitting
+    led_tx_t led_mode;
     int sleep_blink;        // seconds between flashes while asleep; 0 = none
 } config_t;
 
