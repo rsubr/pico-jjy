@@ -1,0 +1,13 @@
+; pico-jjy settings. Save, then eject the drive to apply.
+; Lines starting with ; or # are comments. Quote a value to keep outer spaces.
+
+; Wi-Fi network (2.4 GHz). Leave password empty for an open network.
+ssid=
+password=
+
+; Time sent to the watch = Japan time (JST, UTC+9) + offset, as +HH:MM or -HH:MM.
+; A watch set to Tokyo shows India time with -03:30.
+offset=+00:00
+
+; Power saving: on or off (not implemented yet)
+sleep=off

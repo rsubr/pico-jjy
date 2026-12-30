@@ -1,0 +1,125 @@
+#include "config.h"
+
+#include <string.h>
+
+const char config_template[] =
+    "; pico-jjy settings. Save, then eject the drive to apply.\r\n"
+    "; Lines starting with ; or # are comments. Quote a value to keep outer spaces.\r\n"
+    "\r\n"
+    "; Wi-Fi network (2.4 GHz). Leave password empty for an open network.\r\n"
+    "ssid=\r\n"
+    "password=\r\n"
+    "\r\n"
+    "; Time sent to the watch = Japan time (JST, UTC+9) + offset, as +HH:MM or -HH:MM.\r\n"
+    "; A watch set to Tokyo shows India time with -03:30.\r\n"
+    "offset=+00:00\r\n"
+    "\r\n"
+    "; Power saving: on or off (not implemented yet)\r\n"
+    "sleep=off\r\n";
+
+static bool is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\r';
+}
+
+static void trim(const char **s, size_t *n) {
+    while (*n && is_space(**s)) (*s)++, (*n)--;
+    while (*n && is_space((*s)[*n - 1])) (*n)--;
+}
+
+static bool word_is(const char *s, size_t n, const char *word) {
+    if (n != strlen(word)) return false;
+    for (size_t i = 0; i < n; i++)
+        if ((s[i] >= 'A' && s[i] <= 'Z' ? s[i] + 32 : s[i]) != word[i]) return false;
+    return true;
+}
+
+// [+|-]H[H][:MM]
+static bool parse_offset(const char *s, size_t n, int *out) {
+    size_t i = 0;
+    int sign = 1, h = 0, m = 0, digits = 0;
+    if (i < n && (s[i] == '+' || s[i] == '-')) sign = s[i++] == '-' ? -1 : 1;
+    for (; i < n && s[i] >= '0' && s[i] <= '9'; i++, digits++) h = h * 10 + s[i] - '0';
+    if (digits < 1 || digits > 2 || h > 23) return false;
+    if (i < n) {
+        if (n - i != 3 || s[i] != ':') return false;
+        for (i++; i < n; i++) {
+            if (s[i] < '0' || s[i] > '9') return false;
+            m = m * 10 + s[i] - '0';
+        }
+        if (m > 59) return false;
+    }
+    *out = sign * (h * 60 + m);
+    return true;
+}
+
+// Copy a text value, removing one pair of surrounding quotes
+static bool copy_value(char *dst, size_t size, const char *s, size_t n) {
+    if (n >= 2 && s[0] == '"' && s[n - 1] == '"') s++, n -= 2;
+    if (n >= size) return false;
+    memcpy(dst, s, n);
+    dst[n] = 0;
+    return true;
+}
+
+bool config_parse(const char *text, size_t len, config_t *c,
+                  void (*report)(int line, const char *msg)) {
+    bool ok = true;
+#define FAIL(line, msg) (ok = false, report(line, msg))
+    memset(c, 0, sizeof *c);
+    if (len >= 2 && (!memcmp(text, "\xff\xfe", 2) || !memcmp(text, "\xfe\xff", 2))) {
+        report(0, "file is UTF-16; save it as plain text (UTF-8)");
+        return false;
+    }
+    if (len >= 3 && !memcmp(text, "\xef\xbb\xbf", 3)) text += 3, len -= 3;
+
+    int line = 0;
+    for (size_t pos = 0; pos < len;) {
+        const char *s = text + pos;
+        const char *end = memchr(s, '\n', len - pos);
+        size_t n = end ? (size_t)(end - s) : len - pos;
+        pos += n + 1;
+        line++;
+        trim(&s, &n);
+        if (!n || *s == ';' || *s == '#' || *s == '[') continue;
+        const char *eq = memchr(s, '=', n);
+        if (!eq) {
+            report(line, "ignored: no '='");
+            continue;
+        }
+        const char *key = s, *val = eq + 1;
+        size_t key_n = (size_t)(eq - s), val_n = n - key_n - 1;
+        trim(&key, &key_n);
+        trim(&val, &val_n);
+        if (word_is(key, key_n, "ssid")) {
+            if (!copy_value(c->ssid, sizeof c->ssid, val, val_n)) FAIL(line, "ssid longer than 32 bytes");
+        } else if (word_is(key, key_n, "password")) {
+            if (!copy_value(c->password, sizeof c->password, val, val_n))
+                FAIL(line, "password longer than 64 bytes");
+        } else {
+            // these two values cannot contain ; or #, so allow a trailing comment
+            for (size_t i = 0; i < val_n; i++)
+                if (val[i] == ';' || val[i] == '#') val_n = i;
+            trim(&val, &val_n);
+            if (word_is(key, key_n, "offset")) {
+                if (!parse_offset(val, val_n, &c->offset_min))
+                    FAIL(line, "offset must look like -03:30 or +05:00");
+            } else if (word_is(key, key_n, "sleep")) {
+                if (word_is(val, val_n, "on")) c->sleep = true;
+                else if (word_is(val, val_n, "off")) c->sleep = false;
+                else FAIL(line, "sleep must be on or off");
+            } else {
+                report(line, "ignored: unknown key");
+            }
+        }
+    }
+    if (!c->ssid[0]) FAIL(0, "ssid is not set");
+    size_t p = strlen(c->password);
+    if (p && p < 8) FAIL(0, "password shorter than 8 characters");
+    return ok;
+#undef FAIL
+}
+
+bool config_equal(const config_t *a, const config_t *b) {
+    return !strcmp(a->ssid, b->ssid) && !strcmp(a->password, b->password) &&
+           a->offset_min == b->offset_min && a->sleep == b->sleep;
+}

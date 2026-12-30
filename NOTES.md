@@ -70,3 +70,12 @@ Antenna current also depends on its tuning; whether the antenna has a resonating
 
 Japan and other countries restrict radio emission; keep power and range minimal (antenna next to the clock).
 Not checked for the user's jurisdiction.
+
+## Config drive
+
+128 KB FAT12 at flash offset 0x3D0000, mirrored in RAM. USB callbacks touch only RAM; the core 0 loop writes changed
+4 KB sectors with `flash_safe_execute` (core 1 is parked for a few tens of ms per sector, so a keying edge can be late
+while a user edit is being saved). The PIO/DMA carrier keeps running because its wave table is in RAM, not flash.
+The firmware parses the file at boot; a later host write only triggers a reboot if the parsed settings differ, so
+host housekeeping files cause nothing. The top 64 KB of flash is left free (the UF2 workaround block for RP2350-E10
+addresses the last sector).

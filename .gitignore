@@ -12,7 +12,8 @@ wifi_secrets.h
 wifi-details*
 wifi-credentials*
 wifi-*.txt
-jjy.ini
+[Jj][Jj][Yy].[Ii][Nn][Ii]
+*.img
 *.cfg
 !*.example
 

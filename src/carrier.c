@@ -14,8 +14,9 @@
 #define HALF (CARRIER_PERIOD / 2)
 #define D CARRIER_LOW_CYCLES
 
-// One carrier period each, always four segments
-static const uint32_t wave[3][4] = {
+// One carrier period each, always four segments. Must stay in RAM (not const): DMA
+// reads it continuously, including while the config drive erases or programs flash.
+static uint32_t wave[3][4] = {
     [JJY_OFF] = {SEG(0, HALF / 2), SEG(0, HALF / 2), SEG(0, HALF / 2), SEG(0, HALF / 2)},
     // GP1 lags GP0 by D cycles: both pins stay driven, differential pulses are D wide
     [JJY_LOW] = {SEG(1, D), SEG(3, HALF - D), SEG(2, D), SEG(0, HALF - D)},

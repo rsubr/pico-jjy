@@ -4,20 +4,24 @@
 #include <string.h>
 
 #include "carrier.h"
+#include "config.h"
 #include "jjy.h"
 #include "ntp.h"
 #include "pico/critical_section.h"
 #include "pico/cyw43_arch.h"
+#include "pico/flash.h"
 #include "pico/multicore.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 #include "pico/util/queue.h"
-#include "wifi_secrets.h"       // generated into the build directory
+#include "storage.h"
 
 #define NTP_HOST "pool.ntp.org"
 #define RESYNC_FIRST_S 120      // early second sync to check the first one
 #define RESYNC_S 3600
 #define STALE_S (24 * 3600)
+
+static config_t config;          // read from JJY.INI at boot
 
 // ---- time shared between the cores ----
 static critical_section_t lock;
@@ -58,6 +62,7 @@ static void tx_core(void) {
     bool on = false;
     int64_t sec = 0, frame_min = -1;
 
+    flash_safe_execute_core_init();     // lets core 0 park us while it writes flash
     for (;;) {
         int64_t offset;
         if (!clock_get(&offset)) {
@@ -176,6 +181,7 @@ static void service(void) {
         }
     }
     if (led_on && time_reached(led_off_at)) led(false);
+    storage_poll();
 }
 
 static void idle_for(uint32_t ms) {
@@ -194,8 +200,8 @@ static bool wifi_up(void) {
 static bool wifi_connect(void) {
     printf("wifi: connecting\n");
     cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
-    uint32_t auth = WIFI_PASSWORD[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
-    int err = cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD[0] ? WIFI_PASSWORD : NULL, auth);
+    uint32_t auth = config.password[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
+    int err = cyw43_arch_wifi_connect_async(config.ssid, config.password[0] ? config.password : NULL, auth);
     int status = CYW43_LINK_DOWN;
     absolute_time_t end = make_timeout_time_ms(30000);
     while (!err && !time_reached(end)) {
@@ -238,6 +244,7 @@ static bool sync_clock(void) {
 }
 
 int main(void) {
+    storage_init();             // before USB exposes the drive
     stdio_init_all();
     critical_section_init(&lock);
     queue_init(&events, sizeof(event_t), 32);
@@ -247,6 +254,8 @@ int main(void) {
     for (int i = 0; i < 80 && !stdio_usb_connected(); i++) sleep_ms(100);
     printf("\npico-jjy: clk_sys %d Hz / %d = %d Hz carrier; low drive = %d/%d cycles\n",
            CARRIER_SYS_HZ, CARRIER_PERIOD, CARRIER_HZ, CARRIER_LOW_CYCLES, CARRIER_PERIOD);
+    bool configured = storage_config(&config);
+    storage_report();
 
     while (cyw43_arch_init()) {
         printf("cyw43 init failed, retrying\n");
@@ -258,6 +267,11 @@ int main(void) {
     absolute_time_t next_sync = get_absolute_time();
     unsigned syncs = 0;
     for (;;) {
+        if (!configured) {          // wait for the user to fix JJY.INI
+            idle_for(30000);
+            storage_report();
+            continue;
+        }
         if (!wifi_up()) {
             if (!wifi_connect()) idle_for(5000);
             continue;

@@ -1,0 +1,115 @@
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../src/config.h"
+#include "../src/fat.h"
+
+static int reports;
+static void report(int line, const char *msg) {
+    (void)line;
+    (void)msg;
+    reports++;
+}
+
+static bool parse(const char *s, config_t *c) {
+    reports = 0;
+    return config_parse(s, strlen(s), c, report);
+}
+
+static uint8_t img[VOLUME_SIZE];
+
+int main(void) {
+    config_t c, d;
+
+    assert(parse("ssid=net\npassword=secret123\noffset=-03:30\nsleep=on\n", &c));
+    assert(!strcmp(c.ssid, "net") && !strcmp(c.password, "secret123"));
+    assert(c.offset_min == -210 && c.sleep && !reports);
+
+    // BOM, CRLF, spaces, comments, section, case, no final newline
+    assert(parse("\xef\xbb\xbf; c\r\n# c\r\n[wifi]\r\n  SSID =  my net  \r\n"
+                 "Password= pa;ss#word \r\n Offset = +05:45 ; note\r\n\r\nSleep=OFF", &d));
+    assert(!strcmp(d.ssid, "my net") && !strcmp(d.password, "pa;ss#word"));
+    assert(d.offset_min == 345 && !d.sleep && !reports);
+    assert(!config_equal(&c, &d) && config_equal(&c, &c));
+
+    assert(parse("ssid=\" spaced \"\n", &c) && !strcmp(c.ssid, " spaced ") && !c.password[0]);
+    assert(c.offset_min == 0 && !c.sleep);
+    assert(parse("ssid=a\nwhat=1\nnoequals\n", &c) && reports == 2);
+
+    static const struct { const char *s; int min; } good[] = {
+        {"0", 0}, {"-0:30", -30}, {"9", 540}, {"+23:59", 1439}, {"-23:59", -1439}};
+    for (size_t i = 0; i < sizeof good / sizeof *good; i++) {
+        char t[64];
+        snprintf(t, sizeof t, "ssid=a\noffset=%s\n", good[i].s);
+        assert(parse(t, &c) && c.offset_min == good[i].min);
+    }
+    static const char *const bad[] = {"", "24:00", "1:60", "1:3", "--1", "3.5", "-03:30x", "IST", "100"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        char t[64];
+        snprintf(t, sizeof t, "ssid=a\noffset=%s\n", bad[i]);
+        assert(!parse(t, &c) && reports == 1);
+    }
+    assert(!parse("", &c));
+    assert(!parse("ssid=\n", &c));
+    assert(!parse("ssid=a\npassword=short\n", &c));
+    assert(!parse("ssid=a\nsleep=maybe\n", &c));
+    assert(!parse("ssid=123456789012345678901234567890123\n", &c));
+    assert(!parse("\xff\xfes", &c));
+    assert(!parse(config_template, &c) && reports == 1);    // only the empty ssid
+
+    // ---- FAT ----
+    static char buf[CONFIG_MAX_BYTES];
+    memset(img, 0xFF, sizeof img);          // erased flash
+    assert(fat_read(img, CONFIG_NAME, buf, sizeof buf) == FAT_BAD);
+    memset(img, 0, sizeof img);
+    assert(fat_read(img, CONFIG_NAME, buf, sizeof buf) == FAT_BAD);
+    fat_format(img);
+    assert(fat_read(img, CONFIG_NAME, buf, sizeof buf) == FAT_NOT_FOUND);
+    static char big[3000];
+    for (size_t i = 0; i < sizeof big; i++) big[i] = (char)(i * 7);
+    assert(fat_create(img, "OTHER   TXT", "x", 1));
+    assert(fat_create(img, CONFIG_NAME, big, sizeof big));
+    assert(!fat_create(img, CONFIG_NAME, big, 1));
+    assert(fat_read(img, CONFIG_NAME, buf, sizeof buf) == (int)sizeof big && !memcmp(buf, big, sizeof big));
+    assert(fat_read(img, CONFIG_NAME, buf, 10) == FAT_TOO_BIG);
+
+    // deleted and long-name entries in front of the file are skipped
+    uint8_t *root = img + 3 * VOLUME_SECTOR;
+    uint8_t *other = root + 32;
+    memcpy(other, CONFIG_NAME, 11);
+    other[11] = 0x0F;
+    assert(fat_read(img, CONFIG_NAME, buf, sizeof buf) == (int)sizeof big);
+    other[11] = 0x20;
+    other[0] = 0xE5;
+    assert(fat_read(img, CONFIG_NAME, buf, sizeof buf) == (int)sizeof big);
+
+    // behind a partition table
+    static uint8_t part[VOLUME_SIZE];
+    fat_format(img);
+    assert(fat_create(img, CONFIG_NAME, "ssid=a\n", 7));
+    memcpy(part + 8 * VOLUME_SECTOR, img, VOLUME_SIZE - 8 * VOLUME_SECTOR);
+    uint8_t *bpb = part + 8 * VOLUME_SECTOR;
+    bpb[19] = (256 - 8) & 0xFF, bpb[20] = 0;
+    part[446 + 8] = 8, part[510] = 0x55, part[511] = 0xAA;
+    assert(fat_read(part, CONFIG_NAME, buf, sizeof buf) == 7 && !memcmp(buf, "ssid=a\n", 7));
+
+    // random damage must never read or write out of bounds (checked by ASan)
+    srand(1);
+    static uint8_t clean[VOLUME_SIZE];
+    memcpy(clean, img, sizeof img);
+    for (int i = 0; i < 20000; i++) {
+        memcpy(img, clean, 8 * VOLUME_SECTOR);
+        for (int k = rand() % 8; k >= 0; k--) {
+            int sector = (int[]){0, 0, 1, 3}[rand() % 4];
+            int at = sector * VOLUME_SECTOR + (sector ? rand() % 96 : rand() % 64);
+            img[at] = (uint8_t)rand();
+        }
+        fat_read(img, CONFIG_NAME, buf, sizeof buf);
+        fat_create(img, "NEW     TXT", big, sizeof big);
+    }
+
+    puts("all config and FAT tests passed");
+    return 0;
+}

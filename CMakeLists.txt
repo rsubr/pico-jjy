@@ -17,28 +17,19 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 pico_sdk_init()
 
-# Credentials: turned into a header under build/; values never appear in flags or output
-set(WIFI_FILE "${CMAKE_CURRENT_LIST_DIR}/wifi-credentials.txt")
-if (NOT EXISTS "${WIFI_FILE}")
-    set(WIFI_FILE "${CMAKE_CURRENT_LIST_DIR}/wifi-details.txt")
-endif ()
-if (NOT EXISTS "${WIFI_FILE}")
-    message(FATAL_ERROR "Create wifi-details.txt with WIFI= and PASS= lines")
-endif ()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(WIFI_HEADER "${CMAKE_CURRENT_BINARY_DIR}/secrets/wifi_secrets.h")
-add_custom_command(
-    OUTPUT "${WIFI_HEADER}"
-    COMMAND Python3::Interpreter "${CMAKE_CURRENT_LIST_DIR}/scripts/gen_wifi_header.py" "${WIFI_FILE}" "${WIFI_HEADER}"
-    DEPENDS "${WIFI_FILE}" "${CMAKE_CURRENT_LIST_DIR}/scripts/gen_wifi_header.py"
-    VERBATIM)
-
-add_executable(pico_jjy src/main.c src/jjy.c src/carrier.c src/ntp.c "${WIFI_HEADER}")
+add_executable(pico_jjy src/main.c src/jjy.c src/carrier.c src/ntp.c
+    src/config.c src/fat.c src/storage.c src/usb_descriptors.c)
 pico_generate_pio_header(pico_jjy ${CMAKE_CURRENT_LIST_DIR}/src/tx.pio)
-target_include_directories(pico_jjy PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/secrets")
+target_include_directories(pico_jjy PRIVATE src)
+# USB: serial + reset interface (as pico_stdio_usb) + mass storage, with our descriptors
+target_compile_definitions(pico_jjy PRIVATE
+    PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0
+    CFG_TUD_MSC=1
+    CFG_TUD_MSC_EP_BUFSIZE=512)
 target_compile_options(pico_jjy PRIVATE -Wall -Wextra)
 target_link_libraries(pico_jjy pico_stdlib pico_multicore pico_rand pico_cyw43_arch_lwip_threadsafe_background
-    hardware_pio hardware_dma hardware_clocks)
+    hardware_pio hardware_dma hardware_clocks
+    hardware_flash hardware_watchdog pico_flash pico_unique_id)
 pico_enable_stdio_usb(pico_jjy 1)
 pico_enable_stdio_uart(pico_jjy 0)
 pico_add_extra_outputs(pico_jjy)

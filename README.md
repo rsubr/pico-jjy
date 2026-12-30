@@ -13,17 +13,10 @@ GP0 and GP1 drive the antenna differentially. Put the antenna next to the watch,
 
 Needs `arm-none-eabi-gcc`, CMake, Python 3 and the pico-sdk (`PICO_SDK_PATH`, default `~/pico/pico-sdk`).
 
-Create `wifi-details.txt` in the project root. It is git-ignored.
-
-    WIFI=<network name>
-    PASS=<password>
-
-Then:
-
     cmake -S . -B build
     cmake --build build -j"$(nproc)"
 
-The credentials are compiled into the firmware, so do not share `build/` or the `.uf2`.
+The firmware holds no credentials; they live in `JJY.INI` on the Pico.
 
 ## Flash
 
@@ -33,9 +26,27 @@ Needs `picotool`. If the board does not respond, hold BOOTSEL while plugging in 
 
 The firmware logs to USB serial (115200). Transmission starts after the first NTP sync.
 
+## Settings (`JJY.INI`)
+
+The Pico shows up as a small USB drive (`JJY CONFIG`) holding `JJY.INI`; see `jjy.ini.example`. To change a setting,
+edit the file, save it, and **eject the drive**. The Pico saves it and reboots if a setting changed (without an
+eject it does so after 10 s of no writes). After an eject with no change, replug to see the drive again. Errors are
+reported on the serial log by line number; the SSID and password are never logged. The file must be plain text
+(UTF-8), at most 4 KB.
+
+Reflashing the firmware keeps the drive (it is at flash offset `0x3D0000`). `picotool erase` removes it, and the
+next boot writes an empty template.
+
+To fill in the file the first time without typing on the drive, create `wifi-details.txt` in the project root (it is
+git-ignored) with `SSID=<name>` and `PASS=<password>` lines, then run (needs a host C compiler and `picotool`):
+
+    scripts/seed_config.py --offset=-03:30      # --force replaces an existing config
+
+Anyone with the Pico in hand can read the password from the drive or the flash.
+
 ## Test
 
-Host unit tests for the frame encoder (needs a host C compiler):
+Host unit tests for the frame encoder, config parser and FAT code (needs a host C compiler):
 
     tests/run.sh
 

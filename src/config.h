@@ -1,0 +1,21 @@
+// JJY.INI parser. Pure C, no SDK dependencies.
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+
+#define CONFIG_MAX_BYTES 4096
+
+typedef struct {
+    char ssid[33];
+    char password[65];
+    int offset_min;         // transmitted time = JST + offset_min
+    bool sleep;             // power saving (parsed, not used yet)
+} config_t;
+
+// Returns false if the file cannot be used. Problems are reported through report()
+// by line number (0 = whole file); file content is never passed to it.
+bool config_parse(const char *text, size_t len, config_t *c,
+                  void (*report)(int line, const char *msg));
+bool config_equal(const config_t *a, const config_t *b);
+
+extern const char config_template[];
