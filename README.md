@@ -119,6 +119,16 @@ Host unit tests for the frame encoder, config parser, FAT code and sleep schedul
 Hardware test builds (never for normal use): `cmake -S . -B build-test -DJJY_TEST_SLEEP=ON` gives a sleep cycle of a few
 minutes, `-DJJY_TEST_FALLBACK=ON` a bogus primary network.
 
+## Troubleshooting
+
+Watch placement: with the watch very close to the antenna rod it reported ERROR (probably receiver overload). Keep a
+little distance, with the dial's 3-9 o'clock line parallel to the rod. Syncs have taken up to 16 minutes.
+
+## Serial log tools
+
+`scripts/capture.py SECONDS LOGFILE` records the serial log from `/dev/ttyACM0`, prefixing each line with host time;
+`scripts/analyze.py LOGFILE` checks such a log's timing, frames and carrier.
+
 ## Legal
 
 Radio emission is restricted in many countries. Keep power and range minimal and check your local rules.
