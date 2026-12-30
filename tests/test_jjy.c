@@ -17,13 +17,13 @@ static int field(const uint8_t *f, const int *pos, const int *w, int n) {
 }
 
 // Decode a frame and compare with libc's calendar
-static void check(int64_t utc) {
+static void check(int64_t utc, int off) {
     jjy_time_t t;
     uint8_t f[60];
-    time_t shifted = utc + 9 * 3600;
+    time_t shifted = utc + 9 * 3600 + off * 60;
     struct tm tm;
     gmtime_r(&shifted, &tm);
-    jjy_civil(utc, &t);
+    jjy_civil(utc, off, &t);
     assert(t.year == tm.tm_year + 1900 && t.month == tm.tm_mon + 1 && t.mday == tm.tm_mday);
     assert(t.hour == tm.tm_hour && t.min == tm.tm_min && t.sec == tm.tm_sec);
     assert(t.yday == tm.tm_yday + 1 && t.wday == tm.tm_wday);
@@ -61,38 +61,56 @@ int main(void) {
     uint8_t f[60];
 
     // NICT test vector: 2004-04-01 17:25 JST, Thursday, day 92
-    jjy_civil(jst(2004, 4, 1, 17, 25), &t);
+    jjy_civil(jst(2004, 4, 1, 17, 25), 0, &t);
     assert(t.yday == 92 && t.wday == 4);
     jjy_encode(&t, f);
     const int nict[] = {2, 6, 8, 13, 16, 17, 18, 25, 28, 32, 37, 46, 50};
     expect_ones(f, nict, sizeof nict / sizeof *nict);
 
     // Year rollover, driven by UTC: 2026-12-31 15:00 UTC is 2027-01-01 00:00 JST
-    jjy_civil(jst(2027, 1, 1, 0, 0) - 1, &t);
+    jjy_civil(jst(2027, 1, 1, 0, 0) - 1, 0, &t);
     assert(t.year == 2026 && t.yday == 365 && t.hour == 23 && t.min == 59 && t.sec == 59 && t.wday == 4);
-    jjy_civil(jst(2027, 1, 1, 0, 0), &t);
+    jjy_civil(jst(2027, 1, 1, 0, 0), 0, &t);
     assert(t.year == 2027 && t.yday == 1 && t.hour == 0 && t.min == 0 && t.wday == 5);
     jjy_encode(&t, f);
     const int ny[] = {33, 43, 46, 47, 48, 50, 52};   // doy 1, year 27, Friday
     expect_ones(f, ny, sizeof ny / sizeof *ny);
 
     // Leap year
-    jjy_civil(jst(2028, 2, 29, 12, 0), &t);
+    jjy_civil(jst(2028, 2, 29, 12, 0), 0, &t);
     assert(t.yday == 60 && t.month == 2 && t.mday == 29);
-    jjy_civil(jst(2028, 3, 1, 12, 0), &t);
+    jjy_civil(jst(2028, 3, 1, 12, 0), 0, &t);
     assert(t.yday == 61);
-    jjy_civil(jst(2028, 12, 31, 23, 59), &t);
+    jjy_civil(jst(2028, 12, 31, 23, 59), 0, &t);
     assert(t.yday == 366);
-    jjy_civil(jst(2029, 1, 1, 0, 0), &t);
+    jjy_civil(jst(2029, 1, 1, 0, 0), 0, &t);
     assert(t.yday == 1 && t.year == 2029);
 
     // Every minute around the rollovers, then a coarse sweep to 2099
-    for (int64_t u = jst(2026, 12, 30, 0, 0); u < jst(2027, 1, 3, 0, 0); u += 60) check(u);
-    for (int64_t u = jst(2028, 12, 30, 0, 0); u < jst(2029, 1, 2, 0, 0); u += 60) check(u);
-    for (int64_t u = jst(2024, 1, 1, 0, 0); u < jst(2099, 12, 31, 0, 0); u += 86400 + 3660) check(u);
+    for (int64_t u = jst(2026, 12, 30, 0, 0); u < jst(2027, 1, 3, 0, 0); u += 60) check(u, 0);
+    for (int64_t u = jst(2028, 12, 30, 0, 0); u < jst(2029, 1, 2, 0, 0); u += 60) check(u, 0);
+    for (int64_t u = jst(2024, 1, 1, 0, 0); u < jst(2099, 12, 31, 0, 0); u += 86400 + 3660) check(u, 0);
+
+    // Offsets: -03:30 (India wall clock) and positive ones, across day and year ends
+    jjy_civil(jst(2027, 1, 1, 3, 29), -210, &t);        // 2026-12-31 23:59, still Thursday
+    assert(t.year == 2026 && t.month == 12 && t.mday == 31 && t.hour == 23 && t.min == 59);
+    assert(t.yday == 365 && t.wday == 4);
+    jjy_civil(jst(2027, 1, 1, 3, 30), -210, &t);
+    assert(t.year == 2027 && t.mday == 1 && t.hour == 0 && t.min == 0 && t.yday == 1 && t.wday == 5);
+    jjy_encode(&t, f);
+    expect_ones(f, ny, sizeof ny / sizeof *ny);
+    jjy_civil(jst(2028, 3, 1, 1, 0), -210, &t);         // back over a leap day
+    assert(t.month == 2 && t.mday == 29 && t.hour == 21 && t.min == 30 && t.yday == 60);
+    jjy_civil(jst(2026, 12, 31, 23, 0), 60, &t);        // forward into the new year
+    assert(t.year == 2027 && t.yday == 1 && t.hour == 0 && t.wday == 5);
+    jjy_civil(jst(2028, 12, 31, 20, 15), 345, &t);      // +05:45
+    assert(t.year == 2029 && t.yday == 1 && t.hour == 2 && t.min == 0);
+    static const int offs[] = {-1439, -210, -30, 30, 345, 1439};
+    for (size_t i = 0; i < sizeof offs / sizeof *offs; i++)
+        for (int64_t u = jst(2026, 12, 30, 0, 0); u < jst(2027, 1, 3, 0, 0); u += 60) check(u, offs[i]);
 
     // Call sign minute: structure and keying
-    jjy_civil(jst(2027, 1, 1, 0, 15), &t);
+    jjy_civil(jst(2027, 1, 1, 0, 15), 0, &t);
     jjy_encode(&t, f);
     for (int s = 40; s <= 48; s++) assert(f[s] == JJY_CALL);
     for (int s = 50; s <= 58; s++) assert(f[s] == JJY_ZERO);

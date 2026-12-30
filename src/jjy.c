@@ -2,8 +2,8 @@
 
 #include <string.h>
 
-void jjy_civil(int64_t unix_utc, jjy_time_t *t) {
-    int64_t s = unix_utc + 9 * 3600;
+void jjy_civil(int64_t unix_utc, int offset_min, jjy_time_t *t) {
+    int64_t s = unix_utc + 9 * 3600 + offset_min * 60;
     int64_t days = s / 86400;
     int rem = (int)(s % 86400);
     t->hour = rem / 3600;

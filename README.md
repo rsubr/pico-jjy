@@ -1,7 +1,7 @@
 # pico-jjy
 
 JJY 60 kHz time-signal transmitter for the Raspberry Pi Pico 2 W. It gets the time over Wi-Fi (NTP) and sends the JJY
-time code so that a radio-controlled watch or clock can sync to it.
+time code (JST, plus an optional offset) so that a radio-controlled watch or clock can sync to it.
 
 ## Wiring
 
@@ -31,6 +31,8 @@ The firmware logs to USB serial (115200). Transmission starts after the first NT
 The Pico shows up as a small USB drive (`JJY CONFIG`) holding `JJY.INI`; see `jjy.ini.example`. To change a setting,
 edit the file, save it, and **eject the drive**. The Pico saves it and reboots if a setting changed (without an
 eject it does so after 10 s of no writes). After an eject with no change, replug to see the drive again. Errors are
+`offset` is added to Japan time: `-03:30` makes a watch
+set to Tokyo show India time (the frames carry that time's date, day of year and weekday too). Errors are
 reported on the serial log by line number; the SSID and password are never logged. The file must be plain text
 (UTF-8), at most 4 KB.
 

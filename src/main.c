@@ -83,7 +83,7 @@ static void tx_core(void) {
         int64_t minute = sec - sec % 60;
         if (minute != frame_min) {
             jjy_time_t t;
-            jjy_civil(minute, &t);
+            jjy_civil(minute, config.offset_min, &t);
             jjy_encode(&t, frame);
             frame_min = minute;
             ev.type = EV_FRAME;
@@ -144,6 +144,15 @@ static void print_probe(const carrier_probe_t *p) {
            p->period, p->duty0, p->duty1, p->diff_pos, p->diff_neg, p->amplitude);
 }
 
+// "IST"-style label of the transmitted time: JST plus the configured offset
+static const char *tx_label(void) {
+    static char s[32];
+    int m = config.offset_min, a = m < 0 ? -m : m;
+    if (!m) return "JST";
+    snprintf(s, sizeof s, "JST%c%02d:%02d", m < 0 ? '-' : '+', a / 60, a % 60);
+    return s;
+}
+
 // drain transmitter events and run the LED
 static void service(void) {
     static event_t ev;
@@ -158,17 +167,17 @@ static void service(void) {
             printf("tx: stopped (time sync stale), GP0/GP1 idle\n");
             break;
         case EV_FRAME:
-            jjy_civil(ev.utc, &t);
-            printf("frame %04d-%02d-%02d %02d:%02d JST %s doy=%d: ", t.year, t.month, t.mday,
-                   t.hour, t.min, wday_name[t.wday], t.yday);
+            jjy_civil(ev.utc, config.offset_min, &t);
+            printf("frame %04d-%02d-%02d %02d:%02d %s %s doy=%d: ", t.year, t.month, t.mday,
+                   t.hour, t.min, tx_label(), wday_name[t.wday], t.yday);
             for (int i = 0; i < 60; i++) putchar("01MC"[ev.frame[i]]);
             putchar('\n');
             break;
         case EV_RISE:
             led(true);
             led_off_at = make_timeout_time_ms(100);
-            jjy_civil(ev.utc, &t);
-            printf("%02d:%02d:%02d JST s%02d %s rise+%ldus ", t.hour, t.min, t.sec, t.sec,
+            jjy_civil(ev.utc, config.offset_min, &t);
+            printf("%02d:%02d:%02d %s s%02d %s rise+%ldus ", t.hour, t.min, t.sec, tx_label(), t.sec,
                    sym_name[ev.sym], (long)ev.err_us);
             print_probe(&ev.probe);
             putchar('\n');
@@ -235,10 +244,13 @@ static bool sync_clock(void) {
 
     int64_t utc_us = (int64_t)time_us_64() + r.offset_us;
     jjy_time_t t;
-    jjy_civil(utc_us / 1000000, &t);
+    jjy_civil(utc_us / 1000000, 0, &t);
     printf("ntp: synced, %d samples, best rtt %lld us; JST %04d-%02d-%02d %02d:%02d:%02d.%03d\n",
            r.samples, r.delay_us, t.year, t.month, t.mday, t.hour, t.min, t.sec,
            (int)(utc_us / 1000 % 1000));
+    jjy_civil(utc_us / 1000000, config.offset_min, &t);
+    printf("tx: sending %04d-%02d-%02d %02d:%02d:%02d (%s)\n", t.year, t.month, t.mday, t.hour,
+           t.min, t.sec, tx_label());
     if (had) printf("ntp: correction %+lld us after %llu s\n", step, age / 1000000);
     return true;
 }
