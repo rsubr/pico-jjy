@@ -6,6 +6,7 @@
 #include "carrier.h"
 #include "config.h"
 #include "jjy.h"
+#include "led.h"
 #include "lwip/dhcp.h"
 #include "ntp.h"
 #include "pico/critical_section.h"
@@ -56,6 +57,10 @@ static void emit(const event_t *e) {
     queue_try_add(&events, e);  // never block the transmitter
 }
 
+// signal state for the LED, which core 0 drives
+static volatile bool tx_on, tx_full;
+static volatile uint32_t tx_edge_us;
+
 // ---- core 1: transmitter ----
 static void tx_core(void) {
     static event_t ev;
@@ -69,7 +74,7 @@ static void tx_core(void) {
         if (!clock_get(&offset)) {
             if (on) {
                 carrier_enable(false);
-                on = false;
+                tx_on = on = false;
                 ev.type = EV_STOP;
                 emit(&ev);
             }
@@ -105,7 +110,7 @@ static void tx_core(void) {
             busy_wait_until(from_us_since_boot(start - 1000));
             carrier_set(JJY_OFF);
             carrier_enable(true);
-            on = true;
+            tx_on = on = true;
             ev.type = EV_START;
             ev.utc = sec;
             emit(&ev);
@@ -116,6 +121,8 @@ static void tx_core(void) {
             busy_wait_until(from_us_since_boot(at));
             carrier_set(edge[i].level);
             int32_t err = (int32_t)(time_us_64() - at);
+            tx_edge_us = (uint32_t)at;
+            tx_full = edge[i].level == JJY_FULL;
             // log the second's start and, for data/marker seconds, the drop
             if (i == 0 || frame[s] != JJY_CALL) {
                 busy_wait_us(1000);
@@ -132,12 +139,8 @@ static void tx_core(void) {
 
 // ---- core 0 ----
 static const char *const wday_name[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-static absolute_time_t led_off_at;
-static bool led_on;
-
-static void led(bool v) {
-    led_on = v;
-    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, v);
+static void update_led(void) {
+    led_update(tx_on, tx_full, tx_edge_us);
 }
 
 static void print_probe(const carrier_probe_t *p) {
@@ -154,12 +157,14 @@ static const char *tx_label(void) {
     return s;
 }
 
-// drain transmitter events and run the LED
+// run the LED and drain transmitter events
 static void service(void) {
     static event_t ev;
     static const char *const sym_name[] = {"0 (800ms)", "1 (500ms)", "M (200ms)", "C (morse)"};
+    update_led();
     while (queue_try_remove(&events, &ev)) {
         jjy_time_t t;
+        update_led();   // so the LED state logged below is the one for this event
         switch (ev.type) {
         case EV_START:
             printf("tx: started, GP0/GP1 driving %d Hz\n", CARRIER_HZ);
@@ -173,24 +178,22 @@ static void service(void) {
                    t.hour, t.min, tx_label(), wday_name[t.wday], t.yday);
             for (int i = 0; i < 60; i++) putchar("01MC"[ev.frame[i]]);
             putchar('\n');
+            printf("led: max lag %lu us\n", (unsigned long)led_take_max_lag_us());
             break;
         case EV_RISE:
-            led(true);
-            led_off_at = make_timeout_time_ms(100);
             jjy_civil(ev.utc, config.offset_min, &t);
             printf("%02d:%02d:%02d %s s%02d %s rise+%ldus ", t.hour, t.min, t.sec, tx_label(), t.sec,
                    sym_name[ev.sym], (long)ev.err_us);
             print_probe(&ev.probe);
-            putchar('\n');
+            printf(" led=%d\n", tx_full);
             break;
         case EV_FALL:
             printf("  fall+%ldus ", (long)ev.err_us);
             print_probe(&ev.probe);
-            putchar('\n');
+            printf(" led=%d\n", tx_full);
             break;
         }
     }
-    if (led_on && time_reached(led_off_at)) led(false);
     storage_poll();
 }
 
@@ -198,7 +201,7 @@ static void idle_for(uint32_t ms) {
     absolute_time_t end = make_timeout_time_ms(ms);
     do {
         service();
-        sleep_ms(5);
+        sleep_ms(1);
     } while (!time_reached(end));
 }
 
@@ -215,6 +218,7 @@ static bool wifi_connect(void) {
     const char *which = fallback ? "fallback" : "primary";
 
     printf("wifi: connecting (%s)\n", which);
+    led_status(LED_BUSY);
     cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
     // forget the last lease, so an address from the other network cannot count as connected
     cyw43_arch_lwip_begin();
@@ -240,13 +244,16 @@ static bool wifi_connect(void) {
     }
     printf("wifi: %s failed (err %d, status %d)\n", which, err, status);
     fallback = !fallback;
+    led_status(LED_FAILED);
     return false;
 }
 
 static bool sync_clock(void) {
     ntp_result_t r;
+    led_status(LED_BUSY);
     if (!ntp_query(NTP_HOST, &r, service)) {
         printf("ntp: sync failed\n");
+        led_status(LED_FAILED);
         return false;
     }
     critical_section_enter_blocking(&lock);
@@ -302,12 +309,13 @@ int main(void) {
     unsigned syncs = 0;
     for (;;) {
         if (!configured) {          // wait for the user to fix JJY.INI
+            led_status(LED_FAILED);
             idle_for(30000);
             storage_report();
             continue;
         }
         if (!wifi_up()) {
-            if (!wifi_connect()) idle_for(5000);
+            if (!wifi_connect()) idle_for(4500);       // three rounds of the failure pattern
             continue;
         }
         if (time_reached(next_sync)) {

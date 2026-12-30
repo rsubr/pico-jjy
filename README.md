@@ -26,6 +26,17 @@ Needs `picotool`. If the board does not respond, hold BOOTSEL while plugging in 
 
 The firmware logs to USB serial (115200). Transmission starts after the first NTP sync.
 
+## LED
+
+The onboard LED is single-colour green, so states are told apart by pattern:
+
+| Pattern | Meaning |
+|---|---|
+| fast blink (5 per second) | connecting to Wi-Fi or waiting for NTP |
+| triple flash, pause | Wi-Fi or NTP attempt failed (retries follow), or `JJY.INI` unusable |
+| one flash per second, 0.8 / 0.5 / 0.2 s long | transmitting: on during the full-power part of each JJY second |
+| off | asleep (see power saving), or unpowered |
+
 ## Settings (`JJY.INI`)
 
 The Pico shows up as a small USB drive (`JJY CONFIG`) holding `JJY.INI`; see `jjy.ini.example`. To change a setting,

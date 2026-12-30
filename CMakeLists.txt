@@ -18,7 +18,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 pico_sdk_init()
 
 add_executable(pico_jjy src/main.c src/jjy.c src/carrier.c src/ntp.c
-    src/config.c src/fat.c src/storage.c src/usb_descriptors.c)
+    src/config.c src/led.c src/fat.c src/storage.c src/usb_descriptors.c)
 pico_generate_pio_header(pico_jjy ${CMAKE_CURRENT_LIST_DIR}/src/tx.pio)
 target_include_directories(pico_jjy PRIVATE src)
 # USB: serial + reset interface (as pico_stdio_usb) + mass storage, with our descriptors
