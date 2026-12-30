@@ -3,7 +3,7 @@
 JJY 60 kHz time-signal transmitter for the Raspberry Pi Pico 2 W. It gets the time over Wi-Fi (NTP) and sends the JJY
 time code (JST, plus an optional offset) so that a radio-controlled watch or clock can sync to it.
 
-**Keep the range short.** Radio emission is restricted in many countries. This is meant to reach a watch lying next to
+**Keep the range short.** Radio emission is restricted in many countries. This is meant to reach a watch 2-6 feet from
 the antenna, nothing further: do not add amplifiers or large antennas, and check your local rules.
 
 You need a Pico 2 W, a 60 kHz ferrite antenna, a 220 ohm resistor, a USB cable and a 2.4 GHz Wi-Fi network.
@@ -110,9 +110,8 @@ Transmission starts after the first successful time sync.
 ## Syncing a watch
 
 - Set the watch's home city to **Tokyo**, so that it listens for the Japanese signal.
-- Put the watch next to the antenna with the dial's 3 o'clock - 9 o'clock line parallel to the ferrite rod.
-- Do not press it against the rod. With the watch very close it reported an error (probably receiver overload); leave a
-  little distance.
+- Put the watch 2-6 feet from the antenna with the dial's 3 o'clock - 9 o'clock line parallel to the ferrite rod.
+- Too close overloads the watch receiver and it will not sync; too far and the signal is too weak.
 - Keep both still until the watch finishes. A sync has taken up to 16 minutes.
 - Start a manual receive on the watch (see its manual), or leave it there overnight for its automatic sync.
 - If it fails, try other distances and angles, and move away from chargers, monitors and other electronics.
